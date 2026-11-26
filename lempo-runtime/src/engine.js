@@ -325,7 +325,7 @@ export class ParticleEngine {
         const n = Math.hypot(dx, dy, dz) || 1;
         return [dx / n, dy / n, dz / n];
     }
-    spawnAt(cx, cy) {
+    spawnAt(cx, cy, cz) {
         if (this.count >= Math.min(this.emitter.maxParticles, MAX_POOL))
             return;
         if (!this.kf.length)
@@ -373,14 +373,14 @@ export class ParticleEngine {
             this.dz[i] = e.reverse ? -dz : dz;
             if (e.reverse) {
                 const dist = spd * this.life[i];
-                this.px[i] = sx + dx * dist;
-                this.py[i] = sy + dy * dist;
-                this.pz[i] = sz + dz * dist;
+                this.px[i] = cx + sx + dx * dist;
+                this.py[i] = cy + sy + dy * dist;
+                this.pz[i] = cz + sz + dz * dist;
             }
             else {
-                this.px[i] = sx;
-                this.py[i] = sy;
-                this.pz[i] = sz;
+                this.px[i] = cx + sx;
+                this.py[i] = cy + sy;
+                this.pz[i] = cz + sz;
             }
             this.vx[i] = this.dx[i] * spd;
             this.vy[i] = this.dy[i] * spd;
@@ -479,14 +479,14 @@ export class ParticleEngine {
             this.spdRatio[i] = this.spdRatio[l];
         }
     }
-    update(dt, cx, cy) {
+    update(dt, cx, cy, cz = 0) {
         const e = this.emitter;
         if (e.mode === "burst") {
             if (!this.bursted) {
                 this.bursted = true;
                 const n = Math.min(e.reservoir, e.maxParticles, MAX_POOL);
                 for (let k = 0; k < n; k++)
-                    this.spawnAt(cx, cy);
+                    this.spawnAt(cx, cy, cz);
             }
         }
         else if (e.mode === "reservoir") {
@@ -494,7 +494,7 @@ export class ParticleEngine {
                 this.accum += e.flow * dt;
                 while (this.accum >= 1 && this.remaining > 0) {
                     this.accum -= 1;
-                    this.spawnAt(cx, cy);
+                    this.spawnAt(cx, cy, cz);
                     this.remaining--;
                 }
                 if (this.remaining <= 0)
@@ -505,7 +505,7 @@ export class ParticleEngine {
             this.accum += e.flow * dt;
             while (this.accum >= 1) {
                 this.accum -= 1;
-                this.spawnAt(cx, cy);
+                this.spawnAt(cx, cy, cz);
             }
         }
         const gravScale = this.is3D ? 1.0 : 0.4;

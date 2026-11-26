@@ -209,6 +209,42 @@ against that implementation remains outstanding.
   trail renderers, and rebuilds zone/cone guides only on effect revision changes.
 - `setView` toggles the scene's persistent GridHelper and guide group. Unsupported
   Three.js Overlay blending falls back to Normal with one warning per scene.
-- Build check: `python tools/build_preview.py` passed. Phase 2's Pixi viewport
-  adapter, quality profile application, and contract/lifecycle tests remain.
+- Build check at the time of this Phase 2 entry: `python tools/build_preview.py`
+  passed. The later Phase 2 implementation added the Pixi adapter, quality
+  profiles, and contract/lifecycle checks; see the current Phase 4 checklist
+  below for the remaining legacy-view parity gaps.
+
+## Phase 4 — editor UX parity checklist (2026-11-27)
+
+The bridge host now mounts the contract-based Three/Pixi adapters. The following
+checklist compares their current behavior with the legacy Dear PyGui viewport:
+
+| Legacy feature | Status | Current behavior / remaining work |
+|---|---|---|
+| Background grid | ✅ | Pixi 2D and Three 3D adapters draw their own grid. |
+| Emission-zone and cone guides | ⚠️ | Three 3D reuses the guide builder; Pixi 2D currently shows the emitter gizmo but does not draw the zone/cone outlines. |
+| Vignette | ❌ optional | The web adapters do not draw the legacy cosmetic vignette. |
+| Emitter gizmo and editor feedback | ✅ | Move tool gizmos emit their position; the host returns it to Python, which updates `APP.emitter2d` / `APP.emitter_pos` and displays coordinates in the Emitter inspector. Position changes affect preview simulation only and are not added to exported effect JSON. |
+| World-space 2D zoom and pan | ✅ | Pixi adapter supports cursor-anchored zoom and middle-button / Space drag pan. |
+| Trail mode: ribbons only | ❌ | The web adapters render trails, but do not yet hide particle dots when the editor is in trail-only mode. |
+| Per-state colors | ✅ | Both renderers use the shared engine's sampled state colors. |
+| Gradual shape morph | ✅ | Both renderers use the shared engine's morph sampling. |
+| Play / pause / restart controls | ❌ | The controller supports transport methods, but bridge messages from the editor are not yet wired to them. |
+| Keyboard shortcuts and focus forwarding | ❌ | DPG shortcuts remain on the editor window; the host does not forward viewport key events. |
+
+### Phase 4 implementation — first two steps (2026-11-27)
+
+1. **Bridge page uses the new viewport adapters:** `?transport=bridge` mounts
+   `ThreeViewport` or `PixiViewport` through `ViewportController` and routes
+   full effects and patches to the active adapter. Ordinary browser preview
+   pages continue to use the legacy preview renderer path.
+2. **Gizmo feedback reaches the editor:** 2D positions are reported relative to
+   the viewport center; 3D positions retain world coordinates. Python applies
+   them to the editor's preview emitter state and shows the current coordinates
+   in the Emitter inspector. Three.js particle spawns, guide placement, and seek
+   now use the moved emitter origin.
+
+**Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`),
+and `python -m py_compile editor/studio_imgui.py` passed. No test suites or app
+rebuild were run for these steps.
 

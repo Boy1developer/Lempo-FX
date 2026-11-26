@@ -130,7 +130,9 @@ export class ThreeViewport implements Viewport {
     if (!this.source) return;
     this.engine.loadEffect(this.source);
     const steps = Math.min(3600, Math.max(0, Math.floor(t / FIXED_DT)));
-    for (let i = 0; i < steps; i++) this.engine.update(FIXED_DT, 0, 0);
+    for (let i = 0; i < steps; i++) this.engine.update(
+      FIXED_DT, this.emitter.position.x, this.emitter.position.y, this.emitter.position.z,
+    );
     this.invalidate();
   }
 
@@ -140,7 +142,9 @@ export class ThreeViewport implements Viewport {
       this.helperDirty = true;
       this.invalidate();
     }
-    if (this.playing && this.source) this.engine.update(dt, 0, 0);
+    if (this.playing && this.source) this.engine.update(
+      dt, this.emitter.position.x, this.emitter.position.y, this.emitter.position.z,
+    );
   }
 
   render(): void {
@@ -283,6 +287,7 @@ export class ThreeViewport implements Viewport {
   private onEmitterChanged = (): void => {
     if (!this.gizmoDragging) return;
     const { x, y, z } = this.emitter.position;
+    this.sceneAdapter.guides.position.copy(this.emitter.position);
     this.emit("emitterMoved", { x, y, z });
     this.invalidate();
   };

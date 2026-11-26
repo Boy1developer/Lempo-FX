@@ -268,7 +268,9 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 **Acceptance:** a checklist in the notes doc with every legacy viewport feature marked ✅/❌ and justified.
 
-> **Implementation status — Phase 4, step 1 (2026-11-27):** the pywebview bridge page now mounts the contract-based `ThreeViewport` / `PixiViewport` through `ViewportController`; bridge patches reach the active adapter's incremental patch method. The regular browser preview remains on its existing renderer path. The next step wires gizmo movement back to the editor's preview-only emitter state.
+> **Implementation status — Phase 4, step 1 (2026-11-27):** the pywebview bridge page now mounts the contract-based `ThreeViewport` / `PixiViewport` through `ViewportController`; bridge patches reach the active adapter's incremental patch method. The regular browser preview remains on its existing renderer path. Gizmo feedback was completed in the following step, recorded below.
+
+> **Implementation status — Phase 4, steps 1–2 (2026-11-27):** the bridge page uses the contract-based adapters, and gizmo movement now updates the editor's preview emitter state and inspector coordinate display. The shared engine and Three adapter use the moved 3D origin for new particles and seek replay. A feature-by-feature parity checklist is recorded in `docs/viewport-migration-notes.md`; Phase 4 remains in progress for the items still marked ❌/⚠️.
 
 ### Phase 5 — Parity tests and performance gates
 

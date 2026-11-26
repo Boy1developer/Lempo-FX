@@ -2151,6 +2151,19 @@ def _drain_viewport_events():
             PS.debug_log("viewport-web-error", detail)
         elif event == "emitterMoved":
             APP._viewport_last_emitter = message
+            try:
+                mode = str(message.get("mode", APP.ptype))
+                x, y = float(message["x"]), float(message["y"])
+                if mode == "3d":
+                    z = float(message.get("z", APP.emitter_pos[2]))
+                    APP.emitter_pos = [x, y, z]
+                    coords = f"3D  X {x:.1f}  Y {y:.1f}  Z {z:.1f}"
+                else:
+                    APP.emitter2d = [x, y]
+                    coords = f"2D  X {x:.1f}  Y {y:.1f}"
+                dpg.set_value("viewport_emitter_text", coords)
+            except (KeyError, TypeError, ValueError, RuntimeError):
+                PS.debug_log("viewport-emitter-invalid", str(message)[:180])
         elif event == "stats":
             APP._viewport_stats = message
         elif event == "pick":
@@ -3307,6 +3320,8 @@ def init_tpl_ctx():
 def build_sidebar():
     with dpg.group(tag="side_particles_top"):
         sec("Emitter")
+        dpg.add_text("2D  X 0.0  Y 0.0", tag="viewport_emitter_text",
+                     color=list(MUTED) + [255])
         dpg.add_text("PARTICLE OUTPUT", color=list(MUTED) + [255])
         num_row("Flow", "em_flow", 40, cb_em_float(("flow",)))
         with dpg.group(horizontal=True):

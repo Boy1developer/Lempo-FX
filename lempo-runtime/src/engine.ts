@@ -387,7 +387,7 @@ export class ParticleEngine {
     return [dx / n, dy / n, dz / n];
   }
 
-  private spawnAt(cx: number, cy: number): void {
+  private spawnAt(cx: number, cy: number, cz: number): void {
     if (this.count >= Math.min(this.emitter.maxParticles, MAX_POOL)) return;
     if (!this.kf.length) return;
     const e: EmitterCfg = this.emitter;
@@ -422,9 +422,11 @@ export class ParticleEngine {
       this.dz[i] = e.reverse ? -dz : dz;
       if (e.reverse) {
         const dist: number = spd * this.life[i];
-        this.px[i] = sx + dx * dist; this.py[i] = sy + dy * dist; this.pz[i] = sz + dz * dist;
+        this.px[i] = cx + sx + dx * dist;
+        this.py[i] = cy + sy + dy * dist;
+        this.pz[i] = cz + sz + dz * dist;
       } else {
-        this.px[i] = sx; this.py[i] = sy; this.pz[i] = sz;
+        this.px[i] = cx + sx; this.py[i] = cy + sy; this.pz[i] = cz + sz;
       }
       this.vx[i] = this.dx[i] * spd; this.vy[i] = this.dy[i] * spd; this.vz[i] = this.dz[i] * spd;
     } else {
@@ -477,20 +479,20 @@ export class ParticleEngine {
     }
   }
 
-  update(dt: number, cx: number, cy: number): void {
+  update(dt: number, cx: number, cy: number, cz = 0): void {
     const e: EmitterCfg = this.emitter;
     if (e.mode === "burst") {
       if (!this.bursted) {
         this.bursted = true;
         const n: number = Math.min(e.reservoir, e.maxParticles, MAX_POOL);
-        for (let k = 0; k < n; k++) this.spawnAt(cx, cy);
+        for (let k = 0; k < n; k++) this.spawnAt(cx, cy, cz);
       }
     } else if (e.mode === "reservoir") {
       if (!this.bursted) {
         this.accum += e.flow * dt;
         while (this.accum >= 1 && this.remaining > 0) {
           this.accum -= 1;
-          this.spawnAt(cx, cy); this.remaining--;
+          this.spawnAt(cx, cy, cz); this.remaining--;
         }
         if (this.remaining <= 0) this.bursted = true;
       }
@@ -498,7 +500,7 @@ export class ParticleEngine {
       this.accum += e.flow * dt;
       while (this.accum >= 1) {
         this.accum -= 1;
-        this.spawnAt(cx, cy);
+        this.spawnAt(cx, cy, cz);
       }
     }
     const gravScale: number = this.is3D ? 1.0 : 0.4;

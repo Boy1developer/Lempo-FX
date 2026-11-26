@@ -1,7 +1,9 @@
 import { QualityManager, type Quality } from "./QualityManager.js";
 import { ThreeViewport } from "./three/ThreeViewport.js";
 import { PixiViewport } from "./pixi/PixiViewport.js";
-import type { EffectJSON, Mode, PatchOp, Tier, Tool, Viewport } from "./Viewport.js";
+import type {
+  EffectJSON, Mode, PatchOp, Tier, Tool, Viewport, ViewportEventPayload,
+} from "./Viewport.js";
 
 const MAX_DT = 1 / 20;
 const FIXED_DT = 1 / 60;
@@ -60,6 +62,9 @@ export class ViewportController {
 
   setEffect(effect: EffectJSON): void { this.requireViewport().setEffect(effect); this.invalidate(); }
   patch(ops: PatchOp[]): void { this.requireViewport().patch(ops); this.invalidate(); }
+  onEmitterMoved(callback: (position: ViewportEventPayload["emitterMoved"]) => void): () => void {
+    return this.requireViewport().on("emitterMoved", callback);
+  }
   setTool(tool: Tool): void { this.requireViewport().setTool(tool); this.invalidate(); }
   setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean }): void {
     this.requireViewport().setView(opts);

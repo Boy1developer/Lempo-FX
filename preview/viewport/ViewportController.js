@@ -102,6 +102,9 @@ export class ViewportController {
     }
     setEffect(effect) { this.requireViewport().setEffect(effect); this.invalidate(); }
     patch(ops) { this.requireViewport().patch(ops); this.invalidate(); }
+    onEmitterMoved(callback) {
+        return this.requireViewport().on("emitterMoved", callback);
+    }
     setTool(tool) { this.requireViewport().setTool(tool); this.invalidate(); }
     setView(opts) {
         this.requireViewport().setView(opts);

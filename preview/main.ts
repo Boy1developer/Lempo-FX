@@ -53,13 +53,26 @@ let mx = -1, my = -1, lastText = "", cx = 0, cy = 0;
 let loaded = false;
 let bootArmed = true;
 const viewportController = new ViewportController();
+let emitterMoveUnsubscribe: (() => void) | null = null;
+let bridgeViewportMode: Mode = "2d";
 
 function mountBridgeViewport(effect: unknown): void {
   if (!effect || typeof effect !== "object") return;
   const mode: Mode = (effect as { type?: unknown }).type === "3d" ? "3d" : "2d";
+  emitterMoveUnsubscribe?.();
   viewportController.setMode(mode, wrap);
+  bridgeViewportMode = mode;
   viewportController.setTool("move");
   viewportController.setEffect(effect as EffectJSON);
+  emitterMoveUnsubscribe = viewportController.onEmitterMoved((position) => {
+    const bounds = wrap.getBoundingClientRect();
+    const message = bridgeViewportMode === "2d"
+      ? { type: "emitterMoved", mode, x: position.x - bounds.width / 2,
+        y: position.y - bounds.height * 0.52 }
+      : { type: "emitterMoved", mode, ...position };
+    const api = window.pywebview?.api;
+    if (api) void api.send_message(message).catch(() => {});
+  });
 }
 
 function showErr(m: string): void {

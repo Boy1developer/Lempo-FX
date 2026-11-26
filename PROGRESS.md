@@ -347,4 +347,9 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - **Bridge-host renderer integration:** `preview/main.ts` now mounts `ThreeViewport` or `PixiViewport` through `ViewportController` when the host opens with `?transport=bridge`. Full `setEffect` messages select the mode and load the effect; coalesced JSON Pointer messages call the adapter's incremental `patch()` path. The controller owns simulation updates and rendering for the bridge page.
 - The normal browser preview keeps its existing canvas/ThreeScene/PixiScene route and its 500 ms polling behavior. Bridge mode skips constructing those legacy renderers, hides their canvases and overlays, and mounts only the selected contract adapter.
 - **Build:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`), updating `preview/main.js` and `preview/live_bundle.js`. No test suites or application rebuild were run.
-- **Next:** forward adapter gizmo movement through pywebview and reflect the preview-only emitter position in the editor state.
+
+## Viewport migration — Phase 4, step 2 (2026-11-27, main)
+- **Gizmo feedback:** added an emitter-move event subscription to `ViewportController`. The bridge page sends 2D center-relative coordinates and 3D world coordinates through the host API; `studio_imgui.py` applies them to its preview-only emitter state and shows the current position under the Emitter inspector.
+- **Emitter origin:** extended the shared engine update with an optional 3D origin, preserving existing behavior at `(0, 0, 0)`. `ThreeViewport` now uses the gizmo position for particle spawn origins and seek replay, and keeps the zone/cone guide group with the emitter.
+- Added a Phase 4 legacy-feature checklist to `docs/viewport-migration-notes.md`. It records grid, gizmo, zoom, state-color, and morph parity, and identifies the remaining 2D guides, trail-only display, transport controls, and keyboard forwarding gaps. The optional vignette is also recorded as absent.
+- **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`) and `python -m py_compile editor/studio_imgui.py` passed. No test suites or application rebuild were run.
