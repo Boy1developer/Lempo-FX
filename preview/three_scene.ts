@@ -164,6 +164,7 @@ export class ThreeScene {
   readonly guides: THREE.Group = new THREE.Group();
   private grid!: THREE.GridHelper;
   private externalCamera = false;
+  private trailOnly = true;
   private guideRev = -1;
   private dummy: THREE.Object3D = new THREE.Object3D();
   private tmpColor: THREE.Color = new THREE.Color();
@@ -735,7 +736,7 @@ export class ThreeScene {
       ? (this.counts.fill(0), this.counts)
       : (this.counts = new Array<number>(this.meshes.length).fill(0));
     const tf = this.engine.trailFrame();
-    const hideDots: boolean = this.engine.trailsHideDots();
+    const hideDots: boolean = this.trailOnly && this.engine.trailsHideDots();
     this.classicCount = 0;
     if (!hideDots) {
       const frame = this.engine.writeFrame();
@@ -817,9 +818,10 @@ export class ThreeScene {
     this.renderer.setPixelRatio(Math.min(2, Math.max(0.5, maxDpr) * this.renderScale, window.devicePixelRatio || 1));
   }
 
-  setView(opts: { grid?: boolean; guides?: boolean }): void {
+  setView(opts: { grid?: boolean; guides?: boolean; trailOnly?: boolean }): void {
     if (opts.grid !== undefined) this.grid.visible = opts.grid;
     if (opts.guides !== undefined) this.guides.visible = opts.guides;
+    if (opts.trailOnly !== undefined) this.trailOnly = opts.trailOnly;
   }
 
   dispose(): void {

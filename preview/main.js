@@ -162,6 +162,12 @@ function applyBridgeMessage(message) {
                 bootArmed = false;
             }
         }
+        else if (msg.type === "setView") {
+            viewportController.setView({
+                grid: msg.grid, guides: msg.guides, stats: msg.stats,
+                trailOnly: msg.trailOnly,
+            });
+        }
         else if (msg.type === "patch" && Array.isArray(msg.ops) && lastText) {
             const next = JSON.parse(lastText);
             for (const op of msg.ops)

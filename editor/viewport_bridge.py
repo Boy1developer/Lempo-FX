@@ -150,7 +150,7 @@ class ViewportBridge:
         return self.send("setTool", tool=tool)
 
     def set_view(self, **options: bool) -> int:
-        allowed = {"grid", "guides", "stats"}
+        allowed = {"grid", "guides", "stats", "trailOnly"}
         if options.keys() - allowed:
             raise ValueError(f"Unsupported view options: {sorted(options.keys() - allowed)}")
         return self.send("setView", **options)

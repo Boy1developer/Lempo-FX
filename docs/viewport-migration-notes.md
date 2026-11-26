@@ -226,7 +226,7 @@ checklist compares their current behavior with the legacy Dear PyGui viewport:
 | Vignette | ❌ optional | The web adapters do not draw the legacy cosmetic vignette. |
 | Emitter gizmo and editor feedback | ✅ | Move tool gizmos emit their position; the host returns it to Python, which updates `APP.emitter2d` / `APP.emitter_pos` and displays coordinates in the Emitter inspector. Position changes affect preview simulation only and are not added to exported effect JSON. |
 | World-space 2D zoom and pan | ✅ | Pixi adapter supports cursor-anchored zoom and middle-button / Space drag pan. |
-| Trail mode: ribbons only | ❌ | The web adapters render trails, but do not yet hide particle dots when the editor is in trail-only mode. |
+| Trail mode: ribbons only | ✅ | The editor sends `trailOnly` through `setView`. In trail mode, dots are hidden when `hideParticle` is enabled (default); particle mode keeps dots, and `hideParticle=false` preserves the hybrid view. |
 | Per-state colors | ✅ | Both renderers use the shared engine's sampled state colors. |
 | Gradual shape morph | ✅ | Both renderers use the shared engine's morph sampling. |
 | Play / pause / restart controls | ❌ | The controller supports transport methods, but bridge messages from the editor are not yet wired to them. |
@@ -255,4 +255,13 @@ The geometry is cached and rebuilt only when guide settings, emitter position,
 or viewport dimensions change; world pan/zoom applies through the existing world
 container transform. Zone/cone `showZone` and `showCone` flags control visibility.
 The migration checklist above now marks this legacy feature as matched.
+
+### Phase 4 — step 4: trail-only viewport mode (2026-11-27)
+
+Extended the bridge view state with `trailOnly`. The editor sends the selected
+mode when the host starts and when the editor mode or loaded effect changes.
+Three and Pixi adapters combine that flag with the effect's `hideParticle`
+setting, so particle mode retains dots and trail mode presents ribbons only by
+default. Set `hideParticle=false` to keep dots and ribbons together. The
+checklist above now marks the trail-only behavior as matched.
 

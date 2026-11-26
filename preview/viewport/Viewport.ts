@@ -39,7 +39,7 @@ export interface Viewport {
   update(dt: number): void;
   render(): void;
   setTool(tool: Tool): void;
-  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean }): void;
+  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean }): void;
   setQuality(quality: Tier | "auto"): void;
   setRenderScale(scale: number): void;
   resize(w: number, h: number, dpr: number): void;

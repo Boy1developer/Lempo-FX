@@ -46,7 +46,7 @@ export class ThreeViewport implements Viewport {
   private frameSamples = new Float32Array(120);
   private frameSampleCount = 0;
   private frameSampleIndex = 0;
-  private visible = { grid: true, guides: true, stats: true };
+  private visible = { grid: true, guides: true, stats: true, trailOnly: false };
 
   constructor(
     private readonly invalidate: () => void = () => {},
@@ -172,7 +172,7 @@ export class ThreeViewport implements Viewport {
     this.invalidate();
   }
 
-  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean }): void {
+  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean }): void {
     this.visible = { ...this.visible, ...opts };
     this.statsElement.hidden = !this.visible.stats;
     this.invalidate();

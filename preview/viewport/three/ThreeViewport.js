@@ -31,7 +31,7 @@ export class ThreeViewport {
         this.frameSamples = new Float32Array(120);
         this.frameSampleCount = 0;
         this.frameSampleIndex = 0;
-        this.visible = { grid: true, guides: true, stats: true };
+        this.visible = { grid: true, guides: true, stats: true, trailOnly: false };
         this.onCameraChange = () => {
             this.helperDirty = true;
             this.invalidate();

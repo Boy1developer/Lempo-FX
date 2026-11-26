@@ -66,7 +66,7 @@ export class ViewportController {
     return this.requireViewport().on("emitterMoved", callback);
   }
   setTool(tool: Tool): void { this.requireViewport().setTool(tool); this.invalidate(); }
-  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean }): void {
+  setView(opts: { grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean }): void {
     this.requireViewport().setView(opts);
     this.invalidate();
   }

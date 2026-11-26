@@ -274,6 +274,8 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 > **Implementation status — Phase 4, step 3 (2026-11-27):** Pixi 2D now draws cached circle/point, rotated rectangle, and line emission zones plus directional cone guides. The guide layer obeys the existing visibility settings and follows pan, zoom, emitter movement, and resize.
 
+> **Implementation status — Phase 4, step 4 (2026-11-27):** the editor now sends its trail-only mode over the bridge's `setView` message. Both adapters hide particle dots only when trail mode is active and the effect's `hideParticle` option is enabled; particle mode and the explicit hybrid option preserve dots. Remaining Phase 4 gaps are the optional vignette, transport controls, and keyboard focus/forwarding.
+
 ### Phase 5 — Parity tests and performance gates
 
 1. **Golden-image tests** (also on the project's roadmap): render the same seeded effect at fixed times (e.g. t = 0.5 s, 1 s, 2 s) in the new viewport via headless Chromium (Playwright) and compare against reference images with a small tolerance. Cover all 12 shapes, all 7 blend modes (with fallbacks), trails, force fields, morph.

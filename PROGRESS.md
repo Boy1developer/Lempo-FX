@@ -358,3 +358,9 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - Added a cached Pixi guide layer for the 2D emission zone and propagation cone. It supports circle/point, rotated rectangle, and line zones; cone rays and arc respect direction and spread. The zone and cone visibility switches continue to follow `showZone` and `showCone` in the effect.
 - `PixiViewport` refreshes guide configuration when a full effect or patch arrives. Guide geometry redraws only when the effect configuration, emitter position, or viewport dimensions change; the layer follows existing pan/zoom and visibility controls.
 - **Build:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`). No test suites or application rebuild were run.
+
+## Viewport migration — Phase 4, step 4 (2026-11-27, main)
+- Added `trailOnly` to viewport view options and the validated Python `set_view` bridge message. The editor sends its current particle/trail mode at host startup and updates it when the selected editor mode or loaded effect changes.
+- In trail-only mode, both adapters hide particle dots when the effect's `hideParticle` setting is enabled, while continuing to render ribbons. In particle mode, particles remain visible even when the effect contains an enabled trails block; setting `hideParticle=false` keeps the hybrid dots+ribbons behavior in trail mode.
+- Kept the browser preview's prior effect-driven dot behavior by default; the explicit editor mode control is applied by the bridge adapters.
+- **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`); `python -m py_compile editor/studio_imgui.py editor/viewport_bridge.py` passed. No test suites or application rebuild were run.

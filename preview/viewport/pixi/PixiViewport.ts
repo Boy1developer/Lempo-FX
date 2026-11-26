@@ -39,7 +39,7 @@ export class PixiViewport implements Viewport {
   private frameSamples = new Float32Array(120);
   private frameSampleCount = 0;
   private frameSampleIndex = 0;
-  private view = { grid: true, guides: true, stats: true };
+  private view = { grid: true, guides: true, stats: true, trailOnly: false };
   private pointerDown = false;
   private panning = false;
   private movingEmitter = false;
@@ -133,7 +133,7 @@ export class PixiViewport implements Viewport {
 
   setTool(tool: Tool): void { this.tool = tool; this.invalidate(); }
 
-  setView(options: { grid?: boolean; guides?: boolean; stats?: boolean }): void {
+  setView(options: { grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean }): void {
     this.view = { ...this.view, ...options };
     this.statsElement.hidden = !this.view.stats;
     this.applyView();

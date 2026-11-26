@@ -100,6 +100,7 @@ export class PixiScene {
   private gizmo!: PIXI.Graphics;
   private grid!: PIXI.Graphics;
   private guides!: PIXI.Graphics;
+  private trailOnly = true;
   private guideZone: Record<string, unknown> = {};
   private guideCone: Record<string, unknown> = {};
   private guidesDirty = true;
@@ -173,10 +174,11 @@ export class PixiScene {
     this.world.scale.set(zoom);
   }
 
-  setView(options: { grid?: boolean; guides?: boolean }): void {
+  setView(options: { grid?: boolean; guides?: boolean; trailOnly?: boolean }): void {
     if (options.grid !== undefined) this.grid.visible = options.grid;
     if (options.guides !== undefined) this.guides.visible = options.guides;
     if (options.guides !== undefined) this.gizmo.visible = options.guides;
+    if (options.trailOnly !== undefined) this.trailOnly = options.trailOnly;
   }
 
   setGuides(zone: Record<string, unknown>, cone: Record<string, unknown>): void {
@@ -451,7 +453,7 @@ export class PixiScene {
       this.blend = wantBlend;
       for (const bucket of this.particleBuckets.values()) bucket.blendMode = wantBlend as PIXI.BLEND_MODES;
     }
-    const hideDots: boolean = this.engine.trailsHideDots();
+    const hideDots: boolean = this.trailOnly && this.engine.trailsHideDots();
     const grouped = new Map<string, Array<{ x: number; y: number; size: number; color: number }>>();
     const textures = new Map<string, PIXI.Texture>();
     // One lazily grown ParticleContainer per shape keeps texture state shared

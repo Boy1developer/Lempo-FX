@@ -29,7 +29,7 @@ export class PixiViewport {
         this.frameSamples = new Float32Array(120);
         this.frameSampleCount = 0;
         this.frameSampleIndex = 0;
-        this.view = { grid: true, guides: true, stats: true };
+        this.view = { grid: true, guides: true, stats: true, trailOnly: false };
         this.pointerDown = false;
         this.panning = false;
         this.movingEmitter = false;

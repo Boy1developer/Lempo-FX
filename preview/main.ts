@@ -158,13 +158,23 @@ function applyJsonPointer(root: any, path: string, value: unknown): void {
 
 function applyBridgeMessage(message: unknown): void {
   if (!message || typeof message !== "object") return;
-  const msg = message as { type?: string; effect?: unknown; ops?: Array<{ path: string; value: unknown }> };
+  const msg = message as {
+    type?: string;
+    effect?: unknown;
+    ops?: Array<{ path: string; value: unknown }>;
+    grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean;
+  };
   try {
     if (msg.type === "setEffect" && msg.effect && typeof msg.effect === "object") {
       if (applyEffect(msg.effect)) {
         lastText = JSON.stringify(msg.effect);
         bootArmed = false;
       }
+    } else if (msg.type === "setView") {
+      viewportController.setView({
+        grid: msg.grid, guides: msg.guides, stats: msg.stats,
+        trailOnly: msg.trailOnly,
+      });
     } else if (msg.type === "patch" && Array.isArray(msg.ops) && lastText) {
       const next: unknown = JSON.parse(lastText);
       for (const op of msg.ops) applyJsonPointer(next, op.path, op.value);

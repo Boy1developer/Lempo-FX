@@ -2055,6 +2055,7 @@ def start_web_viewport():
                       APP._viewport_events.put((name, message)))
         bridge.start()
         bridge.set_effect(effect)
+        bridge.set_view(trailOnly=bool(APP.trail))
         APP._viewport_last_effect = copy.deepcopy(effect)
         APP._viewport_dirty = False
         APP._viewport_patch_pending.clear()
@@ -2070,6 +2071,16 @@ def start_web_viewport():
             except Exception:
                 pass
         APP.set_status(f"Web viewport failed: {exc}", WARN)
+
+
+def sync_web_viewport_trail_mode():
+    bridge = APP._viewport_bridge
+    if bridge is None:
+        return
+    try:
+        bridge.set_view(trailOnly=bool(APP.trail))
+    except Exception as exc:
+        PS.debug_log("viewport-web-view-failed", str(exc)[:240])
 
 
 def flush_web_viewport_patches(effect=None, now=None):
@@ -3758,6 +3769,7 @@ def choose(mode_id):
     dpg.configure_item("chooser_win", show=False)
     APP._editor_open = True
     APP.trail = trail
+    sync_web_viewport_trail_mode()
     APP.editor_mode = m["id"]
     if trail:
         ensure_trails_for_mode()
@@ -3871,8 +3883,9 @@ def _apply_loaded_effect(eff, path):
     APP.ptype = eff.get("type", "2d")
     if APP.ptype not in ("2d", "3d"):
         APP.ptype = "2d"
-    if PS.trails_active((eff.get("emitter") or {}).get("trails")):
-        APP.trail = True
+    APP.trail = PS.trails_active((eff.get("emitter") or {}).get("trails"))
+    sync_web_viewport_trail_mode()
+    if APP.trail:
         APP.editor_mode = "trail3d" if APP.ptype == "3d" else "trail2d"
     set_type(APP.ptype, commit=False)
     APP.states = eff.get("states", APP.states)

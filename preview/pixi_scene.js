@@ -111,6 +111,7 @@ export class PixiScene {
         this.trailMeshes = [];
         this.trailPositions = [];
         this.trailDynamic = false;
+        this.trailOnly = true;
         this.guideZone = {};
         this.guideCone = {};
         this.guidesDirty = true;
@@ -186,6 +187,8 @@ export class PixiScene {
             this.guides.visible = options.guides;
         if (options.guides !== undefined)
             this.gizmo.visible = options.guides;
+        if (options.trailOnly !== undefined)
+            this.trailOnly = options.trailOnly;
     }
     setGuides(zone, cone) {
         this.guideZone = { ...zone };
@@ -478,7 +481,7 @@ export class PixiScene {
             for (const bucket of this.particleBuckets.values())
                 bucket.blendMode = wantBlend;
         }
-        const hideDots = this.engine.trailsHideDots();
+        const hideDots = this.trailOnly && this.engine.trailsHideDots();
         const grouped = new Map();
         const textures = new Map();
         // One lazily grown ParticleContainer per shape keeps texture state shared
