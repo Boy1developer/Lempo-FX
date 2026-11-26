@@ -353,3 +353,8 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - **Emitter origin:** extended the shared engine update with an optional 3D origin, preserving existing behavior at `(0, 0, 0)`. `ThreeViewport` now uses the gizmo position for particle spawn origins and seek replay, and keeps the zone/cone guide group with the emitter.
 - Added a Phase 4 legacy-feature checklist to `docs/viewport-migration-notes.md`. It records grid, gizmo, zoom, state-color, and morph parity, and identifies the remaining 2D guides, trail-only display, transport controls, and keyboard forwarding gaps. The optional vignette is also recorded as absent.
 - **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`) and `python -m py_compile editor/studio_imgui.py` passed. No test suites or application rebuild were run.
+
+## Viewport migration — Phase 4, step 3 (2026-11-27, main)
+- Added a cached Pixi guide layer for the 2D emission zone and propagation cone. It supports circle/point, rotated rectangle, and line zones; cone rays and arc respect direction and spread. The zone and cone visibility switches continue to follow `showZone` and `showCone` in the effect.
+- `PixiViewport` refreshes guide configuration when a full effect or patch arrives. Guide geometry redraws only when the effect configuration, emitter position, or viewport dimensions change; the layer follows existing pan/zoom and visibility controls.
+- **Build:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`). No test suites or application rebuild were run.

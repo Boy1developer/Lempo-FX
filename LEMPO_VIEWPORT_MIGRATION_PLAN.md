@@ -272,6 +272,8 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 > **Implementation status — Phase 4, steps 1–2 (2026-11-27):** the bridge page uses the contract-based adapters, and gizmo movement now updates the editor's preview emitter state and inspector coordinate display. The shared engine and Three adapter use the moved 3D origin for new particles and seek replay. A feature-by-feature parity checklist is recorded in `docs/viewport-migration-notes.md`; Phase 4 remains in progress for the items still marked ❌/⚠️.
 
+> **Implementation status — Phase 4, step 3 (2026-11-27):** Pixi 2D now draws cached circle/point, rotated rectangle, and line emission zones plus directional cone guides. The guide layer obeys the existing visibility settings and follows pan, zoom, emitter movement, and resize.
+
 ### Phase 5 — Parity tests and performance gates
 
 1. **Golden-image tests** (also on the project's roadmap): render the same seeded effect at fixed times (e.g. t = 0.5 s, 1 s, 2 s) in the new viewport via headless Chromium (Playwright) and compare against reference images with a small tolerance. Cover all 12 shapes, all 7 blend modes (with fallbacks), trails, force fields, morph.

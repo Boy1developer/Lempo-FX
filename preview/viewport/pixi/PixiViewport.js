@@ -138,6 +138,7 @@ export class PixiViewport {
     setEffect(effect) {
         this.source = structuredClone(effect);
         this.engine.loadEffect(this.source);
+        this.applyGuides();
         this.invalidate();
     }
     patch(ops) {
@@ -148,6 +149,7 @@ export class PixiViewport {
             applyJsonPointer(next, op.path, op.value);
         this.source = next;
         this.engine.loadEffect(this.source);
+        this.applyGuides();
         this.invalidate();
     }
     play() { this.playing = true; }
@@ -294,6 +296,10 @@ export class PixiViewport {
         return { x: event.clientX - rect.left, y: event.clientY - rect.top };
     }
     applyView() { this.sceneAdapter?.setView(this.view); }
+    applyGuides() {
+        const emitter = this.source?.emitter;
+        this.sceneAdapter?.setGuides(emitter?.emissionZone ?? {}, emitter?.propagationCone ?? {});
+    }
     emit(event, payload) {
         for (const listener of this.listeners[event])
             listener(payload);

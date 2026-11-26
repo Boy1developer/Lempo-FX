@@ -99,6 +99,12 @@ export class PixiScene {
   private trailDynamic = false;
   private gizmo!: PIXI.Graphics;
   private grid!: PIXI.Graphics;
+  private guides!: PIXI.Graphics;
+  private guideZone: Record<string, unknown> = {};
+  private guideCone: Record<string, unknown> = {};
+  private guidesDirty = true;
+  private lastGuideX = Number.NaN;
+  private lastGuideY = Number.NaN;
   private tex: Record<string, PIXI.Texture> = {};
   private customTex: Map<string, PIXI.Texture> = new Map();
   private lastW = 0;
@@ -141,6 +147,8 @@ export class PixiScene {
     this.tex = buildTextures();
     this.grid = new PIXI.Graphics();
     this.world.addChild(this.grid);
+    this.guides = new PIXI.Graphics();
+    this.world.addChild(this.guides);
     this.particleLayer = new PIXI.Container();
     this.world.addChild(this.particleLayer);
     this.trails = new PIXI.Graphics();
@@ -167,7 +175,14 @@ export class PixiScene {
 
   setView(options: { grid?: boolean; guides?: boolean }): void {
     if (options.grid !== undefined) this.grid.visible = options.grid;
+    if (options.guides !== undefined) this.guides.visible = options.guides;
     if (options.guides !== undefined) this.gizmo.visible = options.guides;
+  }
+
+  setGuides(zone: Record<string, unknown>, cone: Record<string, unknown>): void {
+    this.guideZone = { ...zone };
+    this.guideCone = { ...cone };
+    this.guidesDirty = true;
   }
 
   setQuality(maxDpr: number, particleCap = POOL, renderScale = 1): void {
@@ -427,6 +442,7 @@ export class PixiScene {
       this.app.renderer.resolution = dpr;
       this.app.renderer.resize(W, H);
       this.drawGrid(W, H);
+      this.guidesDirty = true;
     }
     const frame = this.engine.writeFrame();
     const n: number = Math.min(frame.count, POOL, this.particleCap);
@@ -515,5 +531,60 @@ export class PixiScene {
       gz.rect(ex, ey - 2, 95, 4); gz.fill({ color: 0xff3b3b });
       gz.rect(ex - 2, ey - 95, 4, 95); gz.fill({ color: 0x2f6bff });
     }
+    if (this.guidesDirty || ex !== this.lastGuideX || ey !== this.lastGuideY) {
+      this.lastGuideX = ex; this.lastGuideY = ey;
+      this.drawEmitterGuides(ex, ey);
+    }
+  }
+
+  private drawEmitterGuides(ex: number, ey: number): void {
+    const g = this.guides;
+    g.clear();
+    const zone = this.guideZone, cone = this.guideCone;
+    if (zone.showZone !== false) {
+      const shape = String(zone.shape ?? "circle").toLowerCase();
+      const rotation = Number(zone.rotation ?? zone.rotationZ ?? 0) * Math.PI / 180;
+      const cs = Math.cos(rotation), sn = Math.sin(rotation);
+      g.strokeStyle = { color: 0x4d9fff, alpha: 0.9, width: 1.5 };
+      if (shape === "rectangle" || shape === "box") {
+        const hw = Math.max(0, Number(zone.width ?? 100)) / 2;
+        const hh = Math.max(0, Number(zone.height ?? 60)) / 2;
+        const corners: Array<[number, number]> = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+        corners.forEach(([x, y], i) => {
+          const px = ex + x * cs - y * sn, py = ey + x * sn + y * cs;
+          if (i === 0) g.moveTo(px, py); else g.lineTo(px, py);
+        });
+        g.closePath(); g.stroke();
+      } else if (shape === "line") {
+        const half = Math.max(0, Number(zone.length ?? 100)) / 2;
+        g.moveTo(ex - half * cs, ey - half * sn);
+        g.lineTo(ex + half * cs, ey + half * sn); g.stroke();
+      } else if (shape !== "point") {
+        g.circle(ex, ey, Math.max(2, Number(zone.radius ?? 50))).stroke();
+      } else {
+        g.circle(ex, ey, 3).stroke();
+      }
+    }
+    if (cone.showCone !== false) {
+      const spread = Math.max(0, Math.min(360, Number(cone.spread ?? 90)));
+      if (spread < 360) {
+        const direction = Number(cone.direction ?? cone.directionZ ?? 0);
+        const start = direction - spread / 2, length = 110;
+        const toPoint = (angle: number): [number, number] => {
+          const r = angle * Math.PI / 180;
+          return [ex + Math.cos(r) * length, ey + Math.sin(r) * length];
+        };
+        g.strokeStyle = { color: 0xffd166, alpha: 0.9, width: 1.5 };
+        const [x1, y1] = toPoint(start), [x2, y2] = toPoint(start + spread);
+        g.moveTo(ex, ey); g.lineTo(x1, y1);
+        g.moveTo(ex, ey); g.lineTo(x2, y2);
+        for (let i = 0; i <= 16; i++) {
+          const [x, y] = toPoint(start + spread * i / 16);
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        }
+        g.stroke();
+      }
+    }
+    this.guidesDirty = false;
   }
 }

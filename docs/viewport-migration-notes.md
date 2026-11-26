@@ -222,7 +222,7 @@ checklist compares their current behavior with the legacy Dear PyGui viewport:
 | Legacy feature | Status | Current behavior / remaining work |
 |---|---|---|
 | Background grid | ✅ | Pixi 2D and Three 3D adapters draw their own grid. |
-| Emission-zone and cone guides | ⚠️ | Three 3D reuses the guide builder; Pixi 2D currently shows the emitter gizmo but does not draw the zone/cone outlines. |
+| Emission-zone and cone guides | ✅ | Three 3D reuses the guide builder; Pixi 2D draws cached circle/point, rotated rectangle, and line zones plus directional cone rays and arc, respecting the effect visibility flags. |
 | Vignette | ❌ optional | The web adapters do not draw the legacy cosmetic vignette. |
 | Emitter gizmo and editor feedback | ✅ | Move tool gizmos emit their position; the host returns it to Python, which updates `APP.emitter2d` / `APP.emitter_pos` and displays coordinates in the Emitter inspector. Position changes affect preview simulation only and are not added to exported effect JSON. |
 | World-space 2D zoom and pan | ✅ | Pixi adapter supports cursor-anchored zoom and middle-button / Space drag pan. |
@@ -247,4 +247,12 @@ checklist compares their current behavior with the legacy Dear PyGui viewport:
 **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`),
 and `python -m py_compile editor/studio_imgui.py` passed. No test suites or app
 rebuild were run for these steps.
+
+### Phase 4 — step 3: Pixi 2D zone/cone guides (2026-11-27)
+
+Added a dedicated Pixi Graphics guide layer between the grid and particle layer.
+The geometry is cached and rebuilt only when guide settings, emitter position,
+or viewport dimensions change; world pan/zoom applies through the existing world
+container transform. Zone/cone `showZone` and `showCone` flags control visibility.
+The migration checklist above now marks this legacy feature as matched.
 

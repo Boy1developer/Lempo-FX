@@ -88,6 +88,7 @@ export class PixiViewport implements Viewport {
   setEffect(effect: EffectJSON): void {
     this.source = structuredClone(effect);
     this.engine.loadEffect(this.source);
+    this.applyGuides();
     this.invalidate();
   }
 
@@ -97,6 +98,7 @@ export class PixiViewport implements Viewport {
     for (const op of ops) applyJsonPointer(next, op.path, op.value);
     this.source = next as unknown as EffectJSON;
     this.engine.loadEffect(this.source);
+    this.applyGuides();
     this.invalidate();
   }
 
@@ -295,6 +297,13 @@ export class PixiViewport implements Viewport {
   private onKeyUp = (event: KeyboardEvent): void => { if (event.code === "Space") this.spaceDown = false; };
   private onResize = (): void => { this.resize(); };
   private applyView(): void { this.sceneAdapter?.setView(this.view); }
+  private applyGuides(): void {
+    const emitter = this.source?.emitter as unknown as Record<string, unknown> | undefined;
+    this.sceneAdapter?.setGuides(
+      (emitter?.emissionZone as Record<string, unknown> | undefined) ?? {},
+      (emitter?.propagationCone as Record<string, unknown> | undefined) ?? {},
+    );
+  }
 
   private emit<E extends ViewportEvent>(event: E, payload: ViewportEventPayload[E]): void {
     for (const listener of this.listeners[event]) listener(payload);
