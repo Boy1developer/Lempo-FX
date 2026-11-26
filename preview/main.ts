@@ -9,6 +9,7 @@ import { CanvasPreviewRenderer } from "./canvas_renderer.js";
 import { ThreeScene } from "./three_scene.js";
 import { PixiScene } from "./pixi_scene.js";
 import { ViewportController } from "./viewport/ViewportController.js";
+import type { EffectJSON, Mode, PatchOp } from "./viewport/Viewport.js";
 
 declare global {
   interface Window {
@@ -23,20 +24,26 @@ const cv = document.getElementById("cv") as HTMLCanvasElement;
 const gl = document.getElementById("gl") as HTMLCanvasElement;
 const px = document.getElementById("px") as HTMLCanvasElement;
 const ctx = cv.getContext("2d") as CanvasRenderingContext2D;
+const bridgeMode = new URLSearchParams(window.location.search).get("transport") === "bridge";
+const wrap = cv.parentElement as HTMLElement;
 const engine = new ParticleEngine();
 const canvasRenderer = new CanvasPreviewRenderer(engine);
 let three: ThreeScene | null = null;
-try {
-  three = new ThreeScene(gl, engine);
-} catch (e) {
-  three = null; // WebGL unavailable → 2D projected fallback (renderScene)
+if (!bridgeMode) {
+  try {
+    three = new ThreeScene(gl, engine);
+  } catch (e) {
+    three = null; // WebGL unavailable → 2D projected fallback (renderScene)
+  }
 }
 let pixi: PixiScene | null = null;
-try {
-  pixi = new PixiScene(px, engine);
-  pixi.init().catch(() => { pixi = null; }); // async GPU init → canvas fallback
-} catch (e) {
-  pixi = null;
+if (!bridgeMode) {
+  try {
+    pixi = new PixiScene(px, engine);
+    pixi.init().catch(() => { pixi = null; }); // async GPU init → canvas fallback
+  } catch (e) {
+    pixi = null;
+  }
 }
 function showOnly(el: HTMLCanvasElement): void {
   for (const c of [cv, gl, px]) c.style.display = (c === el) ? "block" : "none";
@@ -46,7 +53,14 @@ let mx = -1, my = -1, lastText = "", cx = 0, cy = 0;
 let loaded = false;
 let bootArmed = true;
 const viewportController = new ViewportController();
-const bridgeMode = new URLSearchParams(window.location.search).get("transport") === "bridge";
+
+function mountBridgeViewport(effect: unknown): void {
+  if (!effect || typeof effect !== "object") return;
+  const mode: Mode = (effect as { type?: unknown }).type === "3d" ? "3d" : "2d";
+  viewportController.setMode(mode, wrap);
+  viewportController.setTool("move");
+  viewportController.setEffect(effect as EffectJSON);
+}
 
 function showErr(m: string): void {
   errBox.style.display = m ? "block" : "none";
@@ -59,6 +73,15 @@ function errMsg(e: unknown): string {
 
 function applyEffect(eff: unknown): boolean {
   try {
+    if (bridgeMode) {
+      mountBridgeViewport(eff);
+      const t = (eff as { type?: unknown }).type;
+      (document.getElementById("typeBadge") as HTMLElement).textContent = String(t ?? "?") + " • viewport";
+      loaded = true; showErr("");
+      viewportController.play();
+      viewportController.invalidate();
+      return true;
+    }
     engine.loadEffect(eff);
     const t = (eff as { type?: unknown }).type;
     const tag: string = String(t ?? "?") + (engine.is3D ? " • three.js" : " • pixi.js");
@@ -132,7 +155,11 @@ function applyBridgeMessage(message: unknown): void {
     } else if (msg.type === "patch" && Array.isArray(msg.ops) && lastText) {
       const next: unknown = JSON.parse(lastText);
       for (const op of msg.ops) applyJsonPointer(next, op.path, op.value);
-      if (applyEffect(next)) {
+      if (bridgeMode) {
+        viewportController.patch(msg.ops as PatchOp[]);
+        lastText = JSON.stringify(next);
+        bootArmed = false;
+      } else if (applyEffect(next)) {
         lastText = JSON.stringify(next);
         bootArmed = false;
       }
@@ -170,7 +197,6 @@ function bootFromEmbed(): void {
 (document.getElementById("replay") as HTMLElement).addEventListener("click", () => {
   if (lastText) { bootArmed = false; applyEffect(JSON.parse(lastText)); }
 });
-const wrap = cv.parentElement as HTMLElement;
 wrap.addEventListener("pointermove", (ev: PointerEvent) => {
   const r: DOMRect = cv.getBoundingClientRect();
   mx = ev.clientX - r.left; my = ev.clientY - r.top;
@@ -293,7 +319,16 @@ function frame(now: number, dt: number): void {
   }
   (document.getElementById("pFps") as HTMLElement).textContent = String(Math.round(Math.min(fpsE, 240)));
 }
-viewportController.setFrameHandler(({ now, dt }) => frame(now, dt));
+if (bridgeMode) {
+  for (const canvas of [cv, gl, px]) canvas.style.display = "none";
+  for (const id of ["stats", "hint"]) {
+    const overlay = document.getElementById(id);
+    if (overlay) overlay.style.display = "none";
+  }
+  errBox.style.zIndex = "10";
+} else {
+  viewportController.setFrameHandler(({ now, dt }) => frame(now, dt));
+}
 bootFromEmbed();
 if (!bridgeMode) {
   setInterval(pollLive, 500);

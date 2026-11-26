@@ -13,22 +13,28 @@ const cv = document.getElementById("cv");
 const gl = document.getElementById("gl");
 const px = document.getElementById("px");
 const ctx = cv.getContext("2d");
+const bridgeMode = new URLSearchParams(window.location.search).get("transport") === "bridge";
+const wrap = cv.parentElement;
 const engine = new ParticleEngine();
 const canvasRenderer = new CanvasPreviewRenderer(engine);
 let three = null;
-try {
-    three = new ThreeScene(gl, engine);
-}
-catch (e) {
-    three = null; // WebGL unavailable → 2D projected fallback (renderScene)
+if (!bridgeMode) {
+    try {
+        three = new ThreeScene(gl, engine);
+    }
+    catch (e) {
+        three = null; // WebGL unavailable → 2D projected fallback (renderScene)
+    }
 }
 let pixi = null;
-try {
-    pixi = new PixiScene(px, engine);
-    pixi.init().catch(() => { pixi = null; }); // async GPU init → canvas fallback
-}
-catch (e) {
-    pixi = null;
+if (!bridgeMode) {
+    try {
+        pixi = new PixiScene(px, engine);
+        pixi.init().catch(() => { pixi = null; }); // async GPU init → canvas fallback
+    }
+    catch (e) {
+        pixi = null;
+    }
 }
 function showOnly(el) {
     for (const c of [cv, gl, px])
@@ -39,7 +45,14 @@ let mx = -1, my = -1, lastText = "", cx = 0, cy = 0;
 let loaded = false;
 let bootArmed = true;
 const viewportController = new ViewportController();
-const bridgeMode = new URLSearchParams(window.location.search).get("transport") === "bridge";
+function mountBridgeViewport(effect) {
+    if (!effect || typeof effect !== "object")
+        return;
+    const mode = effect.type === "3d" ? "3d" : "2d";
+    viewportController.setMode(mode, wrap);
+    viewportController.setTool("move");
+    viewportController.setEffect(effect);
+}
 function showErr(m) {
     errBox.style.display = m ? "block" : "none";
     errBox.textContent = m || "";
@@ -49,6 +62,16 @@ function errMsg(e) {
 }
 function applyEffect(eff) {
     try {
+        if (bridgeMode) {
+            mountBridgeViewport(eff);
+            const t = eff.type;
+            document.getElementById("typeBadge").textContent = String(t ?? "?") + " • viewport";
+            loaded = true;
+            showErr("");
+            viewportController.play();
+            viewportController.invalidate();
+            return true;
+        }
         engine.loadEffect(eff);
         const t = eff.type;
         const tag = String(t ?? "?") + (engine.is3D ? " • three.js" : " • pixi.js");
@@ -129,7 +152,12 @@ function applyBridgeMessage(message) {
             const next = JSON.parse(lastText);
             for (const op of msg.ops)
                 applyJsonPointer(next, op.path, op.value);
-            if (applyEffect(next)) {
+            if (bridgeMode) {
+                viewportController.patch(msg.ops);
+                lastText = JSON.stringify(next);
+                bootArmed = false;
+            }
+            else if (applyEffect(next)) {
                 lastText = JSON.stringify(next);
                 bootArmed = false;
             }
@@ -171,7 +199,6 @@ document.getElementById("replay").addEventListener("click", () => {
         applyEffect(JSON.parse(lastText));
     }
 });
-const wrap = cv.parentElement;
 wrap.addEventListener("pointermove", (ev) => {
     const r = cv.getBoundingClientRect();
     mx = ev.clientX - r.left;
@@ -323,7 +350,19 @@ function frame(now, dt) {
     }
     document.getElementById("pFps").textContent = String(Math.round(Math.min(fpsE, 240)));
 }
-viewportController.setFrameHandler(({ now, dt }) => frame(now, dt));
+if (bridgeMode) {
+    for (const canvas of [cv, gl, px])
+        canvas.style.display = "none";
+    for (const id of ["stats", "hint"]) {
+        const overlay = document.getElementById(id);
+        if (overlay)
+            overlay.style.display = "none";
+    }
+    errBox.style.zIndex = "10";
+}
+else {
+    viewportController.setFrameHandler(({ now, dt }) => frame(now, dt));
+}
 bootFromEmbed();
 if (!bridgeMode) {
     setInterval(pollLive, 500);

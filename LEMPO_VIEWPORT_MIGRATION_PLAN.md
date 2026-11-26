@@ -268,6 +268,8 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 **Acceptance:** a checklist in the notes doc with every legacy viewport feature marked ✅/❌ and justified.
 
+> **Implementation status — Phase 4, step 1 (2026-11-27):** the pywebview bridge page now mounts the contract-based `ThreeViewport` / `PixiViewport` through `ViewportController`; bridge patches reach the active adapter's incremental patch method. The regular browser preview remains on its existing renderer path. The next step wires gizmo movement back to the editor's preview-only emitter state.
+
 ### Phase 5 — Parity tests and performance gates
 
 1. **Golden-image tests** (also on the project's roadmap): render the same seeded effect at fixed times (e.g. t = 0.5 s, 1 s, 2 s) in the new viewport via headless Chromium (Playwright) and compare against reference images with a small tolerance. Cover all 12 shapes, all 7 blend modes (with fallbacks), trails, force fields, morph.

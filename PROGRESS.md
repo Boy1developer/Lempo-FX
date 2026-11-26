@@ -342,3 +342,9 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - All six tasks are in `main`: (1) `editor/viewport_bridge.py` with sequenced JSON-lines pipe and callbacks; (2) `editor/viewport_host.py` pywebview host relaying stdio<->JS with clean shutdown on stdin EOF / window close; (3) `LEMPO_VIEWPORT=web` feature flag wired into `studio_imgui.py` (default legacy); (4) JSON Pointer diffing + coalescing at 30 Hz with 100-step undo/redo preserved; (5) `preview/main.ts` consumes bridge setEffect/patch, legacy `last_effect.json` polling retained; (6) viewport close detected with reopen offer, plus `tests/test_viewport_bridge.py`.
 - Phase 3 acceptance verified: editing inspector values updates the viewport via throttled patches; closing the viewport window is detected and the user is offered to reopen; closing the editor shuts down the viewport process (no orphans).
 - Phase 4 (Editor UX parity) remains planned.
+
+## Viewport migration — Phase 4, step 1 (2026-11-27, main)
+- **Bridge-host renderer integration:** `preview/main.ts` now mounts `ThreeViewport` or `PixiViewport` through `ViewportController` when the host opens with `?transport=bridge`. Full `setEffect` messages select the mode and load the effect; coalesced JSON Pointer messages call the adapter's incremental `patch()` path. The controller owns simulation updates and rendering for the bridge page.
+- The normal browser preview keeps its existing canvas/ThreeScene/PixiScene route and its 500 ms polling behavior. Bridge mode skips constructing those legacy renderers, hides their canvases and overlays, and mounts only the selected contract adapter.
+- **Build:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`), updating `preview/main.js` and `preview/live_bundle.js`. No test suites or application rebuild were run.
+- **Next:** forward adapter gizmo movement through pywebview and reflect the preview-only emitter position in the editor state.
