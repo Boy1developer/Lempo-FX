@@ -136,7 +136,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 | 2 · Viewport interface & renderers | ✅ In `main` |
 | 3 · Python bridge | ✅ In `main` |
 | 4 · Editor UX parity | ✅ Required parity in `main` (optional vignette omitted) |
-| 5 · Parity & performance gates | ⏳ Planned |
+| 5 · Parity & performance gates | 🟡 In progress — Chromium/WebGL lifecycle gate in CI; golden images and benchmark gates remain |
 | 6 · Deprecate legacy paths | 🔒 After Phase 5 + owner approval |
 | 7 · Move editor panels to web | Optional / out of scope |
 
@@ -286,9 +286,10 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 - [x] `ThreeViewport` / `PixiViewport` adapters with `ViewportController`, adaptive quality, and a live stats HUD *(viewport migration Phase 2)*
 - [x] Python bridge and pywebview host, `LEMPO_VIEWPORT=web` integration, coalesced editor patches, release-based undo grouping, legacy polling fallback, and viewport reopen offer *(viewport migration Phase 3)*
 - [x] Bridge-host viewport integration and required editor parity: gizmo feedback, 2D zone/cone guides, trail-only mode, transport controls, and keyboard forwarding *(viewport migration Phase 4; cosmetic vignette remains optional)*
+- [x] Automated Chromium/WebGL lifecycle acceptance: 100 Three.js/PixiJS switches, active trails, blend fallback checks, and resource cleanup *(viewport migration Phase 5 — first half)*
 
 **Planned**
-- [ ] Golden-image tests (editor render vs browser preview) and benchmark gates *(Phase 5)*
+- [ ] Golden-image comparisons, browser-to-engine particle-record parity, and throttled/software-render benchmark gates *(remaining Phase 5 work)*
 - [ ] Retire the legacy viewport paths once parity is proven *(Phase 6)*
 - [ ] Bring the GDevelop extension simulation into explicit particle-record parity with the shared browser-preview engine
 - [ ] Flipbook animation and UV scroll for regular particles (trails already have them), soft particles

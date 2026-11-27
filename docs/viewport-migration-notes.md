@@ -286,3 +286,19 @@ navigation keys; return focus to Dear PyGui before typing in the inspector.
 The optional vignette is the only item left absent from the legacy feature list;
 it is cosmetic and explicitly optional in the plan.
 
+### Phase 5 — first half: automated browser acceptance (2026-11-28)
+
+Added `preview/run_viewport_browser_test.mjs` as the Playwright runner for the
+existing real-renderer browser acceptance page. It builds the browser test bundle,
+serves the repository locally, launches headless Chromium with SwiftShader WebGL,
+and fails CI on browser errors or a non-passing result. CI installs Chromium and
+runs the 100-cycle Three.js/PixiJS lifecycle test together with the viewport
+contract and quality checks.
+
+Local result: **PASS**, 100 cycles (50 per renderer), active trails in both modes,
+zero canvas/HUD/resource leaks, zero browser errors, and WebGL available through
+software rendering. This establishes automated renderer/lifecycle coverage; it is
+not a golden-image comparison. Golden references, browser-to-Python/C++ particle
+record parity, and the 6× CPU-throttle/performance gates remain for the rest of
+Phase 5.
+

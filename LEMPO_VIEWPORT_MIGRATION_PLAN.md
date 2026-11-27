@@ -280,6 +280,13 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 ### Phase 5 — Parity tests and performance gates
 
+**Progress (2026-11-28):** the first half of the phase is underway. CI now runs a
+headless Chromium/WebGL acceptance test for 100 Three.js/PixiJS viewport switches,
+active trails, blend fallbacks, and resource cleanup. It uses SwiftShader so the
+test can exercise WebGL without a physical GPU. This does not satisfy the golden
+image or cross-engine record-parity requirements; those and the throttled/software
+performance gate remain open.
+
 1. **Golden-image tests** (also on the project's roadmap): render the same seeded effect at fixed times (e.g. t = 0.5 s, 1 s, 2 s) in the new viewport via headless Chromium (Playwright) and compare against reference images with a small tolerance. Cover all 12 shapes, all 7 blend modes (with fallbacks), trails, force fields, morph.
 2. **Particle-record parity:** seeded effect → TS engine records == Python/C++ records within existing tolerances (reuse `core/test_parity.py` reference data where possible).
 3. **Performance gate** (see §9): meets the budgets on the benchmark harness, with a 6× CPU throttle and with software rendering.
