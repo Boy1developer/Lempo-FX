@@ -168,6 +168,20 @@ function applyBridgeMessage(message) {
                 trailOnly: msg.trailOnly,
             });
         }
+        else if (msg.type === "transport") {
+            if (msg.action === "play")
+                viewportController.play();
+            else if (msg.action === "pause")
+                viewportController.pause();
+            else if (msg.action === "restart") {
+                viewportController.restart();
+                viewportController.play();
+            }
+            else if (msg.action === "seek" && Number.isFinite(msg.t))
+                viewportController.seek(Math.max(0, Number(msg.t)));
+            else
+                throw new Error(`Unsupported transport action: ${String(msg.action)}`);
+        }
         else if (msg.type === "patch" && Array.isArray(msg.ops) && lastText) {
             const next = JSON.parse(lastText);
             for (const op of msg.ops)

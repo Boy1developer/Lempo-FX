@@ -161,6 +161,8 @@ function applyBridgeMessage(message: unknown): void {
   const msg = message as {
     type?: string;
     effect?: unknown;
+    action?: string;
+    t?: number;
     ops?: Array<{ path: string; value: unknown }>;
     grid?: boolean; guides?: boolean; stats?: boolean; trailOnly?: boolean;
   };
@@ -175,6 +177,16 @@ function applyBridgeMessage(message: unknown): void {
         grid: msg.grid, guides: msg.guides, stats: msg.stats,
         trailOnly: msg.trailOnly,
       });
+    } else if (msg.type === "transport") {
+      if (msg.action === "play") viewportController.play();
+      else if (msg.action === "pause") viewportController.pause();
+      else if (msg.action === "restart") {
+        viewportController.restart();
+        viewportController.play();
+      }
+      else if (msg.action === "seek" && Number.isFinite(msg.t))
+        viewportController.seek(Math.max(0, Number(msg.t)));
+      else throw new Error(`Unsupported transport action: ${String(msg.action)}`);
     } else if (msg.type === "patch" && Array.isArray(msg.ops) && lastText) {
       const next: unknown = JSON.parse(lastText);
       for (const op of msg.ops) applyJsonPointer(next, op.path, op.value);

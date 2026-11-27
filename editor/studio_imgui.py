@@ -609,6 +609,7 @@ class App:
         self._viewport_patch_pending = {}
         self._viewport_patch_last_sent = 0.0
         self._viewport_models_data = None
+        self._sim_paused = False
         self._fps = 60
         self._n_show = 0
         self._cpp_active = False
@@ -2056,6 +2057,8 @@ def start_web_viewport():
         bridge.start()
         bridge.set_effect(effect)
         bridge.set_view(trailOnly=bool(APP.trail))
+        if APP._sim_paused:
+            bridge.transport("pause")
         APP._viewport_last_effect = copy.deepcopy(effect)
         APP._viewport_dirty = False
         APP._viewport_patch_pending.clear()
@@ -2081,6 +2084,33 @@ def sync_web_viewport_trail_mode():
         bridge.set_view(trailOnly=bool(APP.trail))
     except Exception as exc:
         PS.debug_log("viewport-web-view-failed", str(exc)[:240])
+
+
+def toggle_preview_playback():
+    APP._sim_paused = not APP._sim_paused
+    action = "pause" if APP._sim_paused else "play"
+    bridge = APP._viewport_bridge
+    if bridge is not None:
+        try:
+            bridge.transport(action)
+        except Exception as exc:
+            PS.debug_log("viewport-web-transport-failed", str(exc)[:240])
+    dpg.configure_item("preview_play_btn",
+                       label="Play" if APP._sim_paused else "Pause")
+    APP.sim.last_t = time.time()
+
+
+def restart_preview_playback():
+    APP._sim_paused = False
+    APP.sim.reset()
+    APP.sim.last_t = time.time()
+    bridge = APP._viewport_bridge
+    if bridge is not None:
+        try:
+            bridge.transport("restart")
+        except Exception as exc:
+            PS.debug_log("viewport-web-transport-failed", str(exc)[:240])
+    dpg.configure_item("preview_play_btn", label="Pause")
 
 
 def flush_web_viewport_patches(effect=None, now=None):
@@ -3560,6 +3590,10 @@ def build_timeline():
         dpg.add_button(label="+", callback=lambda *a: add_state(), width=36)
         dpg.add_button(label="Fast preview 60FPS", tag="preview_btn",
                        callback=lambda *a: open_fast_preview())
+        dpg.add_button(label="Pause", tag="preview_play_btn",
+                       callback=lambda *a: toggle_preview_playback(), width=64)
+        dpg.add_button(label="Restart", tag="preview_restart_btn",
+                       callback=lambda *a: restart_preview_playback(), width=74)
         dpg.add_button(label="Reopen viewport", tag="viewport_reopen_btn",
                        callback=lambda *a: reopen_web_viewport(), show=False,
                        width=110)
@@ -4689,6 +4723,8 @@ def frame():
         _drain_viewport_events()
         dt = min(0.05, max(1e-3, t0 - APP.sim.last_t))
         APP.sim.last_t = t0
+        if APP._sim_paused:
+            dt = 0.0
         eff = APP.cached_effect()
         try:
             cw, ch = (int(v) for v in dpg.get_item_rect_size("vp_child"))

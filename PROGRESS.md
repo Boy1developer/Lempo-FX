@@ -364,3 +364,8 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - In trail-only mode, both adapters hide particle dots when the effect's `hideParticle` setting is enabled, while continuing to render ribbons. In particle mode, particles remain visible even when the effect contains an enabled trails block; setting `hideParticle=false` keeps the hybrid dots+ribbons behavior in trail mode.
 - Kept the browser preview's prior effect-driven dot behavior by default; the explicit editor mode control is applied by the bridge adapters.
 - **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`); `python -m py_compile editor/studio_imgui.py editor/viewport_bridge.py` passed. No test suites or application rebuild were run.
+
+## Viewport migration — Phase 4, step 5 (2026-11-27, main)
+- Added Play/Pause and Restart buttons to the editor timeline. They control the Dear PyGui simulation and send `transport` messages to the web viewport when the bridge is active; restarting resets and resumes both renderers. The paused state is restored if the web viewport is reopened.
+- `preview/main.ts` now dispatches play, pause, restart, and seek protocol messages to `ViewportController` (seek is available to callers even though the editor currently exposes no scrubber).
+- **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`) and `python -m py_compile editor/studio_imgui.py` passed. No test suites or application rebuild were run.

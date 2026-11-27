@@ -229,10 +229,10 @@ checklist compares their current behavior with the legacy Dear PyGui viewport:
 | Trail mode: ribbons only | ✅ | The editor sends `trailOnly` through `setView`. In trail mode, dots are hidden when `hideParticle` is enabled (default); particle mode keeps dots, and `hideParticle=false` preserves the hybrid view. |
 | Per-state colors | ✅ | Both renderers use the shared engine's sampled state colors. |
 | Gradual shape morph | ✅ | Both renderers use the shared engine's morph sampling. |
-| Play / pause / restart controls | ❌ | The controller supports transport methods, but bridge messages from the editor are not yet wired to them. |
+| Play / pause / restart controls | ✅ | Timeline buttons update the local simulation and send play/pause/restart through the bridge. Restart resets and resumes; host reopen restores a paused state. |
 | Keyboard shortcuts and focus forwarding | ❌ | DPG shortcuts remain on the editor window; the host does not forward viewport key events. |
 
-### Phase 4 implementation — first two steps (2026-11-27)
+### Phase 4 implementation — bridge and gizmo integration (2026-11-27)
 
 1. **Bridge page uses the new viewport adapters:** `?transport=bridge` mounts
    `ThreeViewport` or `PixiViewport` through `ViewportController` and routes
@@ -264,4 +264,12 @@ Three and Pixi adapters combine that flag with the effect's `hideParticle`
 setting, so particle mode retains dots and trail mode presents ribbons only by
 default. Set `hideParticle=false` to keep dots and ribbons together. The
 checklist above now marks the trail-only behavior as matched.
+
+### Phase 4 — step 5: viewport transport controls (2026-11-27)
+
+Added Play/Pause and Restart controls to the editor timeline. The local simulator
+and web viewport receive the same state changes. The bridge page now dispatches
+all four protocol actions (play, pause, restart, seek) to `ViewportController`;
+seek is available over the protocol, with an editor scrubber still unimplemented.
+The checklist marks play/pause/restart parity complete.
 
