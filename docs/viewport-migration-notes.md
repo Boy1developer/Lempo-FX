@@ -230,7 +230,7 @@ checklist compares their current behavior with the legacy Dear PyGui viewport:
 | Per-state colors | ✅ | Both renderers use the shared engine's sampled state colors. |
 | Gradual shape morph | ✅ | Both renderers use the shared engine's morph sampling. |
 | Play / pause / restart controls | ✅ | Timeline buttons update the local simulation and send play/pause/restart through the bridge. Restart resets and resumes; host reopen restores a paused state. |
-| Keyboard shortcuts and focus forwarding | ❌ | DPG shortcuts remain on the editor window; the host does not forward viewport key events. |
+| Keyboard shortcuts and focus forwarding | ✅ | The webview forwards keyDown/keyUp. WASD/arrows/Q/E/F/Home/Shift/Space and numpad views use the existing navigation handler; Ctrl+Z/Y/S, chooser keys, and Escape call existing editor actions. Editable web fields keep their own keys; blur releases held keys to prevent stuck navigation. Focus stays with the active native window: click the viewport to navigate there, and click the DPG editor before typing in its inspector. |
 
 ### Phase 4 implementation — bridge and gizmo integration (2026-11-27)
 
@@ -272,4 +272,17 @@ and web viewport receive the same state changes. The bridge page now dispatches
 all four protocol actions (play, pause, restart, seek) to `ViewportController`;
 seek is available over the protocol, with an editor scrubber still unimplemented.
 The checklist marks play/pause/restart parity complete.
+
+### Phase 4 — step 6: keyboard focus and forwarding (2026-11-27)
+
+The bridge page forwards non-editable key events to the editor. Python merges
+those held DOM codes with Dear PyGui's native key state, so the existing
+continuous navigation and shortcut handlers remain the single behavior source.
+Ctrl+Z/Y/S, chooser number keys, and Escape are dispatched on keydown. Editable
+web controls are excluded, browser defaults are prevented for forwarded Space
+and Ctrl shortcuts, and window blur synthesizes keyup events for all held keys.
+Focus remains native-window based: the viewport must be clicked to receive its
+navigation keys; return focus to Dear PyGui before typing in the inspector.
+The optional vignette is the only item left absent from the legacy feature list;
+it is cosmetic and explicitly optional in the plan.
 

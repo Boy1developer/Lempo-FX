@@ -270,13 +270,13 @@ Match what the old viewport did: grid, guides (zone/cone), vignette (cosmetic, o
 
 > **Implementation status — Phase 4, step 1 (2026-11-27):** the pywebview bridge page now mounts the contract-based `ThreeViewport` / `PixiViewport` through `ViewportController`; bridge patches reach the active adapter's incremental patch method. The regular browser preview remains on its existing renderer path. Gizmo feedback was completed in the following step, recorded below.
 
-> **Implementation status — Phase 4, steps 1–2 (2026-11-27):** the bridge page uses the contract-based adapters, and gizmo movement now updates the editor's preview emitter state and inspector coordinate display. The shared engine and Three adapter use the moved 3D origin for new particles and seek replay. A feature-by-feature parity checklist is recorded in `docs/viewport-migration-notes.md`; Phase 4 remains in progress for the items still marked ❌/⚠️.
+> **Implementation status — Phase 4, steps 1–2 (2026-11-27):** the bridge page uses the contract-based adapters, and gizmo movement now updates the editor's preview emitter state and inspector coordinate display. The shared engine and Three adapter use the moved 3D origin for new particles and seek replay. A feature-by-feature parity checklist is recorded in `docs/viewport-migration-notes.md`; at this point Phase 4 still had the remaining parity items, which are tracked in the later step notes below.
 
 > **Implementation status — Phase 4, step 3 (2026-11-27):** Pixi 2D now draws cached circle/point, rotated rectangle, and line emission zones plus directional cone guides. The guide layer obeys the existing visibility settings and follows pan, zoom, emitter movement, and resize.
 
 > **Implementation status — Phase 4, step 4 (2026-11-27):** the editor now sends its trail-only mode over the bridge's `setView` message. Both adapters hide particle dots only when trail mode is active and the effect's `hideParticle` option is enabled; particle mode and the explicit hybrid option preserve dots. At that point, transport controls and keyboard focus/forwarding remained; transport controls are completed in step 5 below.
 
-> **Implementation status — Phase 4, step 5 (2026-11-27):** Play/Pause and Restart controls now operate on the editor simulation and send matching bridge transport actions; restart resumes playback, and a paused state is restored when reopening the host. The viewport page dispatches play/pause/restart/seek to its controller. Keyboard event forwarding remains for the next step.
+> **Implementation status — Phase 4, steps 5–6 (2026-11-27):** Play/Pause and Restart controls operate on the editor simulation and bridge; a paused state is restored when reopening the host. The viewport forwards held keys and editor shortcuts with keyup cleanup on blur. The mandatory UX parity checklist in `docs/viewport-migration-notes.md` is complete; the optional vignette remains unimplemented.
 
 ### Phase 5 — Parity tests and performance gates
 

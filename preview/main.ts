@@ -212,6 +212,39 @@ if (bridgeMode) {
     applyBridgeMessage(message);
 }
 
+if (bridgeMode) {
+  const forwardedCodes = new Set<string>();
+  const editableTarget = (target: EventTarget | null): boolean => {
+    if (!(target instanceof HTMLElement)) return false;
+    return target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+  };
+  const forwardKey = (type: "keyDown" | "keyUp", event: KeyboardEvent): void => {
+    const api = window.pywebview?.api;
+    if (!api) return;
+    void api.send_message({
+      type, key: event.key.toLowerCase(), code: event.code,
+      ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey,
+    }).catch(() => {});
+  };
+  document.addEventListener("keydown", (event: KeyboardEvent) => {
+    if (editableTarget(event.target) || event.repeat) return;
+    forwardedCodes.add(event.code);
+    forwardKey("keyDown", event);
+    if (event.code === "Space" || (event.ctrlKey && ["KeyS", "KeyZ", "KeyY"].includes(event.code)))
+      event.preventDefault();
+  }, true);
+  document.addEventListener("keyup", (event: KeyboardEvent) => {
+    if (!forwardedCodes.delete(event.code)) return;
+    forwardKey("keyUp", event);
+  }, true);
+  window.addEventListener("blur", () => {
+    for (const code of forwardedCodes) {
+      forwardKey("keyUp", new KeyboardEvent("keyup", { code, key: "", bubbles: false }));
+    }
+    forwardedCodes.clear();
+  });
+}
+
 function bootFromEmbed(): void {
   const el = document.getElementById("boot-effect");
   const txt: string = (el && el.textContent ? el.textContent : "").trim();

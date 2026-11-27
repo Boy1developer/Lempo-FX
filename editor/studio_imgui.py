@@ -610,6 +610,7 @@ class App:
         self._viewport_patch_last_sent = 0.0
         self._viewport_models_data = None
         self._sim_paused = False
+        self._viewport_held_keys = set()
         self._fps = 60
         self._n_show = 0
         self._cpp_active = False
@@ -2158,6 +2159,7 @@ def stop_web_viewport():
         return
     APP._viewport_closing = True
     APP._viewport_bridge = None
+    APP._viewport_held_keys.clear()
     try:
         bridge.shutdown()
     except Exception as exc:
@@ -2183,7 +2185,26 @@ def _drain_viewport_events():
             event, message = events.get_nowait()
         except queue.Empty:
             return
-        if event == "ready":
+        if event == "keyDown":
+            code = str(message.get("code", ""))
+            if code:
+                APP._viewport_held_keys.add(code)
+            key = str(message.get("key", "")).lower()
+            ctrl = bool(message.get("ctrlKey"))
+            shift = bool(message.get("shiftKey"))
+            if ctrl and key == "z":
+                APP.redo() if shift else APP.undo()
+            elif ctrl and key == "y":
+                APP.redo()
+            elif ctrl and key == "s":
+                do_save()
+            elif key in ("2", "3", "4", "5") and dpg.is_item_shown("chooser_win"):
+                choose(MODE_BY_KEY[key]["id"])
+            elif key == "escape" and HAS_TPL_UI:
+                TTU.close_popup()
+        elif event == "keyUp":
+            APP._viewport_held_keys.discard(str(message.get("code", "")))
+        elif event == "ready":
             APP.set_status("Web viewport ready", OK)
             PS.debug_log("viewport-web-ready", message)
         elif event == "error":
@@ -2210,6 +2231,7 @@ def _drain_viewport_events():
         elif event == "pick":
             APP._viewport_selection = message
         elif event == "exit" and not APP._viewport_closing:
+            APP._viewport_held_keys.clear()
             APP.set_status("Web viewport closed", WARN)
             APP._viewport_reopen_offered = True
             try:
@@ -4370,6 +4392,8 @@ def gizmo_hit(lx, ly, W, H, cx, cy):
 def _typing():
     """True while typing in a text/numeric/combo field (navigation keys
     must not hijack typing)."""
+    if APP._viewport_bridge is not None and APP._viewport_held_keys:
+        return False
     try:
         f = dpg.get_focused_item()
         if not f:
@@ -4397,9 +4421,32 @@ def focus_emitter(W, H, cx, cy):
     APP.history_commit()
 
 
+_WEB_KEY_CODES = {}
+for _key_name, _web_code in {
+    **{letter: "Key" + letter for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
+    "Space": "Space", "Right": "ArrowRight", "Left": "ArrowLeft",
+    "Up": "ArrowUp", "Down": "ArrowDown", "Home": "Home",
+    "LControl": "ControlLeft", "RControl": "ControlRight",
+    "LShift": "ShiftLeft", "RShift": "ShiftRight",
+    "Numpad1": "Numpad1", "Numpad3": "Numpad3", "Numpad7": "Numpad7",
+}.items():
+    _dpg_key = getattr(dpg, "mvKey_" + _key_name, None)
+    if _dpg_key is not None:
+        _WEB_KEY_CODES[_dpg_key] = _web_code
+
+
+def _is_key_down(key):
+    try:
+        if dpg.is_key_down(key):
+            return True
+    except Exception:
+        pass
+    return _WEB_KEY_CODES.get(key) in APP._viewport_held_keys
+
+
 def _space_down():
     try:
-        return bool(dpg.is_key_down(dpg.mvKey_Space))
+        return bool(_is_key_down(dpg.mvKey_Space))
     except Exception:
         return False
 
@@ -4435,24 +4482,24 @@ def handle_nav_keys(dt, W, H, cx, cy):
     sens = APP.sens * (3.0 if _shift_down() else 1.0)
     is3d = APP.ptype == "3d"
     if is3d:
-        yaw_in = int(dpg.is_key_down(dpg.mvKey_D)) - \
-            int(dpg.is_key_down(dpg.mvKey_A))
+        yaw_in = int(_is_key_down(dpg.mvKey_D)) - \
+            int(_is_key_down(dpg.mvKey_A))
         if yaw_in:
             APP.cam["yaw"] += yaw_in * 1.8 * sens * dt
             APP.mark_dirty()
-        fw = int(dpg.is_key_down(dpg.mvKey_W)) - \
-            int(dpg.is_key_down(dpg.mvKey_S))
+        fw = int(_is_key_down(dpg.mvKey_W)) - \
+            int(_is_key_down(dpg.mvKey_S))
         if fw:
             k = math.exp(1.1 * sens * dt)
             APP.cam["zoom"] = max(0.3, min(4.0, APP.cam["zoom"] *
                                            (k if fw > 0 else 1 / k)))
             APP.mark_dirty()
-        vert = int(dpg.is_key_down(dpg.mvKey_E)) - \
-            int(dpg.is_key_down(dpg.mvKey_Q))
-        dx = int(dpg.is_key_down(dpg.mvKey_Right)) - \
-            int(dpg.is_key_down(dpg.mvKey_Left))
-        dy = int(dpg.is_key_down(dpg.mvKey_Down)) - \
-            int(dpg.is_key_down(dpg.mvKey_Up))
+        vert = int(_is_key_down(dpg.mvKey_E)) - \
+            int(_is_key_down(dpg.mvKey_Q))
+        dx = int(_is_key_down(dpg.mvKey_Right)) - \
+            int(_is_key_down(dpg.mvKey_Left))
+        dy = int(_is_key_down(dpg.mvKey_Down)) - \
+            int(_is_key_down(dpg.mvKey_Up))
         if dx or dy or vert:
             v = 340 * sens * dt
             APP.cam["ox"] += dx * v
@@ -4465,7 +4512,7 @@ def handle_nav_keys(dt, W, H, cx, cy):
             if key is not None:
                 try:
                     views.append((n, yaw, pitch,
-                                  dpg.is_key_down(key)))
+                                  _is_key_down(key)))
                 except Exception:
                     pass
         for n, yaw, pitch, down in views:
@@ -4474,21 +4521,21 @@ def handle_nav_keys(dt, W, H, cx, cy):
                 APP.cam["pitch"] = pitch
                 APP.mark_dirty()
     else:
-        dx = int(dpg.is_key_down(dpg.mvKey_D)) - \
-            int(dpg.is_key_down(dpg.mvKey_A)) + \
-            int(dpg.is_key_down(dpg.mvKey_Right)) - \
-            int(dpg.is_key_down(dpg.mvKey_Left))
-        dy = int(dpg.is_key_down(dpg.mvKey_S)) - \
-            int(dpg.is_key_down(dpg.mvKey_W)) + \
-            int(dpg.is_key_down(dpg.mvKey_Down)) - \
-            int(dpg.is_key_down(dpg.mvKey_Up))
+        dx = int(_is_key_down(dpg.mvKey_D)) - \
+            int(_is_key_down(dpg.mvKey_A)) + \
+            int(_is_key_down(dpg.mvKey_Right)) - \
+            int(_is_key_down(dpg.mvKey_Left))
+        dy = int(_is_key_down(dpg.mvKey_S)) - \
+            int(_is_key_down(dpg.mvKey_W)) + \
+            int(_is_key_down(dpg.mvKey_Down)) - \
+            int(_is_key_down(dpg.mvKey_Up))
         if dx or dy:
             v = 340 * sens * dt
             APP.cam["ox"] += dx * v
             APP.cam["oy"] += dy * v
             APP.mark_dirty()
-        zin = dpg.is_key_down(dpg.mvKey_E)
-        zout = dpg.is_key_down(dpg.mvKey_Q)
+        zin = _is_key_down(dpg.mvKey_E)
+        zout = _is_key_down(dpg.mvKey_Q)
         if zin or zout:
             # anchored at the viewport center (same pivot math as the
             # wheel: the world point under the center stays put)
@@ -4500,12 +4547,12 @@ def handle_nav_keys(dt, W, H, cx, cy):
             APP.cam["oy"] = (H / 2 - cy) - ((H / 2 - cy) - APP.cam["oy"]) * s
             APP.cam["zoom"] = new
             APP.mark_dirty()
-    f_down = dpg.is_key_down(dpg.mvKey_F)
+    f_down = _is_key_down(dpg.mvKey_F)
     if f_down and not APP._f_was_down:
         focus_emitter(W, H, cx, cy)
     APP._f_was_down = f_down
     try:
-        home_down = dpg.is_key_down(dpg.mvKey_Home)
+        home_down = _is_key_down(dpg.mvKey_Home)
     except Exception:
         home_down = False
     if _edge("home", bool(home_down)):
@@ -4691,13 +4738,13 @@ def handle_mouse(lx, ly, hover, W, H, cx, cy, zoom_ok=True):
 
 
 def _ctrl_down():
-    return dpg.is_key_down(dpg.mvKey_LControl) or \
-        dpg.is_key_down(dpg.mvKey_RControl)
+    return _is_key_down(dpg.mvKey_LControl) or \
+        _is_key_down(dpg.mvKey_RControl)
 
 
 def _shift_down():
-    return dpg.is_key_down(dpg.mvKey_LShift) or \
-        dpg.is_key_down(dpg.mvKey_RShift)
+    return _is_key_down(dpg.mvKey_LShift) or \
+        _is_key_down(dpg.mvKey_RShift)
 
 
 def handle_keys():

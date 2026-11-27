@@ -369,3 +369,9 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - Added Play/Pause and Restart buttons to the editor timeline. They control the Dear PyGui simulation and send `transport` messages to the web viewport when the bridge is active; restarting resets and resumes both renderers. The paused state is restored if the web viewport is reopened.
 - `preview/main.ts` now dispatches play, pause, restart, and seek protocol messages to `ViewportController` (seek is available to callers even though the editor currently exposes no scrubber).
 - **Verification:** `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`) and `python -m py_compile editor/studio_imgui.py` passed. No test suites or application rebuild were run.
+
+## Viewport migration — Phase 4, step 6 (2026-11-27, main)
+- The bridge page forwards keyDown/keyUp events to Python while the user is focused on the viewport. The editor tracks held DOM key codes for continuous WASD/arrows, Q/E, F/Home, Shift, Space-pan, and 3D numpad views; Ctrl+Z/Y/S, chooser mode keys, and Escape run through the existing editor actions.
+- Editable web controls do not forward keystrokes; browser defaults for Space and Ctrl+S/Z/Y are prevented when forwarded. On window blur, the page sends keyUp for held keys so editor navigation cannot remain stuck. Dear PyGui's focused field continues to suppress navigation until the viewport owns a key.
+- `docs/viewport-migration-notes.md` now records the focus behavior and marks the required Phase 4 parity checklist complete. The optional vignette remains intentionally unimplemented.
+- **Verification:** `python -m py_compile editor/studio_imgui.py` and `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`). No test suites or application rebuild were run.

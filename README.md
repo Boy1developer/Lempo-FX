@@ -288,7 +288,7 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 
 **Planned**
 - [x] Apply received gizmo movement to the editor preview state and show coordinates in the Emitter inspector *(viewport migration Phase 4, step 2)*
-- [ ] Complete the remaining Phase 4 viewport parity gap: keyboard focus/forwarding *(grid, guides, gizmo, 2D zoom, trail-only display, transport controls, state colors, and morph are implemented; vignette is optional)*
+- [x] Complete Phase 4 editor UX parity: grid, guides, gizmo feedback, 2D zoom, trail-only display, transport controls, keyboard focus/forwarding *(cosmetic vignette remains optional)*
 - [ ] Golden-image tests (editor render vs browser preview) and benchmark gates *(Phase 5)*
 - [ ] Retire the legacy viewport paths once parity is proven *(Phase 6)*
 - [ ] Bring the GDevelop extension simulation into explicit particle-record parity with the shared browser-preview engine
