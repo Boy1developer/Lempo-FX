@@ -125,7 +125,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 
 - **Shared browser-preview simulation** *(Phase 1)* — the Three.js, PixiJS and Canvas adapters consume one renderer-agnostic TypeScript engine (`lempo-runtime/`) and its reusable typed-array particle frames; they do not each implement their own simulation. Seeded 120-frame regression snapshots check that preview behavior is preserved.
 - **Viewport adapters** *(Phase 2)* — contract-based `ThreeViewport` and `PixiViewport`, switchable through `ViewportController.setMode()`, with adaptive quality, persisted manual quality, and a live stats HUD. The controller owns the preview's animation-frame loop (Pixi's automatic ticker is disabled). Both paths passed a 100-cycle Chromium/WebGL lifecycle check, and Three's instanced and pooled classic fallback paths are exercised.
-- **Python viewport bridge** *(Phase 3, complete)* — set `LEMPO_VIEWPORT=web` to launch the pywebview host from the editor; the default remains `legacy`. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page consumes bridge setEffect/patch messages without polling `last_effect.json`; the file remains live for legacy preview mode. Undo/redo retains its 100-state limit and slider edits commit after mouse release. Closing the viewport window is detected and the user is offered to reopen it.
+- **Python viewport bridge** *(Phase 3, complete)* — set `LEMPO_VIEWPORT=web` to launch the pywebview host from the editor; the default remains `legacy`. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page mounts the contract-based Three.js or PixiJS viewport, consumes bridge setEffect/patch/view/transport messages without polling `last_effect.json`, and forwards viewport keyboard input to the editor. The file remains live for legacy preview mode. Undo/redo retains its 100-state limit and slider edits commit after mouse release. Closing the viewport window is detected and the user is offered to reopen it.
 - **Renderer versions** — the preview pins Three.js `0.185.1`, matching GDevelop 5.6.284. Browser PixiJS `8.21` is still a different major from GDevelop's `7.4.2`; the compatibility difference is documented in the [migration notes](docs/viewport-migration-notes.md).
 - **Still open** — the GDevelop extension keeps its own simulation, so particle-record parity between the browser preview and the game runtime is not complete yet.
 
@@ -135,7 +135,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 | 1 · Single browser-preview engine | ✅ In `main` |
 | 2 · Viewport interface & renderers | ✅ In `main` |
 | 3 · Python bridge | ✅ In `main` |
-| 4 · Editor UX parity | ⏳ Planned |
+| 4 · Editor UX parity | ✅ Required parity in `main` (optional vignette omitted) |
 | 5 · Parity & performance gates | ⏳ Planned |
 | 6 · Deprecate legacy paths | 🔒 After Phase 5 + owner approval |
 | 7 · Move editor panels to web | Optional / out of scope |
@@ -285,10 +285,9 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 - [x] Shared TypeScript engine for browser-preview renderers, typed-array handoff, and seeded frame-by-frame regression checks *(viewport migration Phase 1)*
 - [x] `ThreeViewport` / `PixiViewport` adapters with `ViewportController`, adaptive quality, and a live stats HUD *(viewport migration Phase 2)*
 - [x] Python bridge and pywebview host, `LEMPO_VIEWPORT=web` integration, coalesced editor patches, release-based undo grouping, legacy polling fallback, and viewport reopen offer *(viewport migration Phase 3)*
+- [x] Bridge-host viewport integration and required editor parity: gizmo feedback, 2D zone/cone guides, trail-only mode, transport controls, and keyboard forwarding *(viewport migration Phase 4; cosmetic vignette remains optional)*
 
 **Planned**
-- [x] Apply received gizmo movement to the editor preview state and show coordinates in the Emitter inspector *(viewport migration Phase 4, step 2)*
-- [x] Complete Phase 4 editor UX parity: grid, guides, gizmo feedback, 2D zoom, trail-only display, transport controls, keyboard focus/forwarding *(cosmetic vignette remains optional)*
 - [ ] Golden-image tests (editor render vs browser preview) and benchmark gates *(Phase 5)*
 - [ ] Retire the legacy viewport paths once parity is proven *(Phase 6)*
 - [ ] Bring the GDevelop extension simulation into explicit particle-record parity with the shared browser-preview engine

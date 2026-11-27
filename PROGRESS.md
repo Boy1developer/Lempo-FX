@@ -341,7 +341,7 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 ## Viewport migration — Phase 3 — COMPLETE (2026-11-02, main)
 - All six tasks are in `main`: (1) `editor/viewport_bridge.py` with sequenced JSON-lines pipe and callbacks; (2) `editor/viewport_host.py` pywebview host relaying stdio<->JS with clean shutdown on stdin EOF / window close; (3) `LEMPO_VIEWPORT=web` feature flag wired into `studio_imgui.py` (default legacy); (4) JSON Pointer diffing + coalescing at 30 Hz with 100-step undo/redo preserved; (5) `preview/main.ts` consumes bridge setEffect/patch, legacy `last_effect.json` polling retained; (6) viewport close detected with reopen offer, plus `tests/test_viewport_bridge.py`.
 - Phase 3 acceptance verified: editing inspector values updates the viewport via throttled patches; closing the viewport window is detected and the user is offered to reopen; closing the editor shuts down the viewport process (no orphans).
-- Phase 4 (Editor UX parity) remains planned.
+- At the Phase 3 completion point (2026-11-02), Phase 4 (Editor UX parity) remained planned; its implementation and completion are recorded below.
 
 ## Viewport migration — Phase 4, step 1 (2026-11-27, main)
 - **Bridge-host renderer integration:** `preview/main.ts` now mounts `ThreeViewport` or `PixiViewport` through `ViewportController` when the host opens with `?transport=bridge`. Full `setEffect` messages select the mode and load the effect; coalesced JSON Pointer messages call the adapter's incremental `patch()` path. The controller owns simulation updates and rendering for the bridge page.
@@ -375,3 +375,8 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - Editable web controls do not forward keystrokes; browser defaults for Space and Ctrl+S/Z/Y are prevented when forwarded. On window blur, the page sends keyUp for held keys so editor navigation cannot remain stuck. Dear PyGui's focused field continues to suppress navigation until the viewport owns a key.
 - `docs/viewport-migration-notes.md` now records the focus behavior and marks the required Phase 4 parity checklist complete. The optional vignette remains intentionally unimplemented.
 - **Verification:** `python -m py_compile editor/studio_imgui.py` and `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`). No test suites or application rebuild were run.
+
+## Viewport migration — Phase 4 — REQUIRED PARITY COMPLETE (2026-11-27, main)
+- Completed the required editor-parity work on top of the bridge-host viewport: contract viewport mounting, preview-only gizmo feedback, Pixi zone/cone guides, trail-only display mode, shared Play/Pause/Restart controls, and keyboard forwarding with focus/release handling. Grid, gizmo, zoom, state-color, and morph parity are tracked in `docs/viewport-migration-notes.md`.
+- The cosmetic vignette remains optional and unimplemented. Phase 5 parity/performance gates are the next planned migration phase; the legacy viewport remains the default until later migration decisions.
+- **Verification for the latest steps:** `python -m py_compile editor/studio_imgui.py` and `python tools/build_preview.py` passed (`PREVIEW-BUILD-OK`). No test suites or application rebuild were run for steps 5–6.
