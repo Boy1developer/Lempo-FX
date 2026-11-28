@@ -22,6 +22,8 @@ export class ViewportController {
         this.host = null;
         this.qualityToast = null;
         this.qualityToastTimer = 0;
+        this.capNotice = null;
+        this.requestedParticleCount = 0;
         this.onVisibilityChange = () => {
             this.lastTime = 0;
             if (this.doc.visibilityState === "visible")
@@ -59,9 +61,11 @@ export class ViewportController {
                 this.dirty = false;
             }
             const previousTier = this.quality.currentTier;
-            if (!this.interactionActive && this.quality.recordFrame(performance.now() - frameStart, elapsed)) {
+            const frameMs = Math.max(performance.now() - frameStart, elapsed * 1000);
+            if (!this.interactionActive && this.quality.recordFrame(frameMs, elapsed)) {
                 this.viewport?.setQuality(this.quality.currentTier);
                 this.viewport?.setRenderScale(this.quality.scale);
+                this.refreshCapNotice();
                 const rank = { low: 0, medium: 1, high: 2 };
                 if (rank[this.quality.currentTier] < rank[previousTier])
                     this.showQualityToast();
@@ -99,9 +103,32 @@ export class ViewportController {
         this.mode = mode;
         this.viewport?.setQuality(this.quality.currentTier);
         this.viewport?.setRenderScale(this.quality.scale);
+        this.refreshCapNotice();
     }
-    setEffect(effect) { this.requireViewport().setEffect(effect); this.invalidate(); }
-    patch(ops) { this.requireViewport().patch(ops); this.invalidate(); }
+    setEffect(effect) {
+        this.requestedParticleCount = Math.max(0, Math.floor(Number(effect.emitter?.maxParticles ?? 300)));
+        this.requireViewport().setEffect(effect);
+        this.refreshCapNotice();
+        this.invalidate();
+    }
+    patch(ops) {
+        this.requireViewport().patch(ops);
+        for (const op of ops) {
+            if (op.path === "/emitter/maxParticles") {
+                const value = Number(op.value);
+                if (Number.isFinite(value))
+                    this.requestedParticleCount = Math.max(0, Math.floor(value));
+            }
+            else if (op.path === "/emitter") {
+                const emitter = op.value;
+                if (emitter && typeof emitter === "object") {
+                    this.requestedParticleCount = Math.max(0, Math.floor(Number(emitter.maxParticles ?? 300)));
+                }
+            }
+        }
+        this.refreshCapNotice();
+        this.invalidate();
+    }
     onEmitterMoved(callback) {
         return this.requireViewport().on("emitterMoved", callback);
     }
@@ -114,6 +141,7 @@ export class ViewportController {
         this.quality.setQuality(quality);
         this.viewport?.setQuality(quality === "auto" ? this.quality.currentTier : quality);
         this.viewport?.setRenderScale(this.quality.scale);
+        this.refreshCapNotice();
         this.invalidate();
     }
     setInteractionActive(active) { this.interactionActive = active; }
@@ -136,6 +164,8 @@ export class ViewportController {
             window.clearTimeout(this.qualityToastTimer);
         this.qualityToast?.remove();
         this.qualityToast = null;
+        this.capNotice?.remove();
+        this.capNotice = null;
         this.host = null;
         this.viewport?.dispose();
         this.viewport = null;
@@ -171,5 +201,20 @@ export class ViewportController {
                 this.qualityToast.hidden = true;
             this.qualityToastTimer = 0;
         }, 2200);
+    }
+    refreshCapNotice() {
+        const cap = this.quality.profile.particleCap;
+        if (!this.host || this.requestedParticleCount <= cap) {
+            this.capNotice?.remove();
+            this.capNotice = null;
+            return;
+        }
+        if (!this.capNotice) {
+            this.capNotice = this.doc.createElement("div");
+            this.capNotice.setAttribute("role", "status");
+            this.capNotice.style.cssText = "position:fixed;left:50%;top:42px;transform:translateX(-50%);z-index:2147483647;padding:7px 10px;border-radius:5px;background:#6b4d12ee;color:#fff;font:12px sans-serif;pointer-events:none;white-space:nowrap";
+            this.host.appendChild(this.capNotice);
+        }
+        this.capNotice.textContent = `Preview capped: ${cap} / ${this.requestedParticleCount} particles`;
     }
 }

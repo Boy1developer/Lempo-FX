@@ -181,7 +181,7 @@ export class ThreeViewport implements Viewport {
   setQuality(quality: Tier | "auto"): void {
     this.quality = quality;
     const cap = quality === "low" ? 1 : quality === "medium" ? 1.5 : 2;
-    const particleCap = quality === "low" ? 600 : quality === "medium" ? 1500 : 4000;
+    const particleCap = quality === "low" ? 200 : quality === "medium" ? 1500 : 4000;
     this.sceneAdapter.setQuality(cap, particleCap, this.renderScale);
     this.resize();
   }
@@ -190,7 +190,7 @@ export class ThreeViewport implements Viewport {
     this.renderScale = Math.max(0.5, Math.min(1, scale));
     const tier = this.quality === "auto" ? "high" : this.quality;
     const cap = tier === "low" ? 1 : tier === "medium" ? 1.5 : 2;
-    const particleCap = tier === "low" ? 600 : tier === "medium" ? 1500 : 4000;
+    const particleCap = tier === "low" ? 200 : tier === "medium" ? 1500 : 4000;
     this.sceneAdapter?.setQuality(cap, particleCap, this.renderScale);
     this.resize();
   }
@@ -237,7 +237,7 @@ export class ThreeViewport implements Viewport {
       drawCalls: this.renderer.info.render.calls,
       triangles: this.renderer.info.render.triangles,
       particles: this.engine.activeCount,
-      particlesCap: tier === "low" ? 600 : tier === "medium" ? 1500 : 4000,
+      particlesCap: tier === "low" ? 200 : tier === "medium" ? 1500 : 4000,
       dpr: this.renderer.getPixelRatio(), renderScale: this.renderScale, tier,
     });
     this.statsAt = now; this.statsFrames = 0; this.statsFrameTotal = 0;

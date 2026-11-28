@@ -1035,11 +1035,11 @@ PAGES.append(dict(
 <h1>Roadmap &amp; FAQ</h1>
 
 <h2>Viewport migration roadmap</h2>
-<p class="lead">The viewport migration is tracked in phases. Phases 0–4 are complete, including
-the bridge and required editor parity. Phase 5 now has Chromium lifecycle and golden-image
-checks plus Python/C++/TypeScript particle-record comparisons in CI. Its normal, 6× CPU-throttle,
-and software-render performance gate is the remaining task. The production editor still uses
-its Dear PyGui viewport.</p>
+<p class="lead">The viewport migration is tracked in phases. Phases 0–5 are complete, including
+the bridge, required editor parity, golden images, particle-record comparisons, and performance
+gates across normal rendering, 6× CPU throttle, and SwiftShader. The low quality tier is tuned to
+200 preview particles with a visible cap notice. The production editor still uses its Dear PyGui
+viewport by default; Phase 6 is gated on owner approval.</p>
 <p>See the full <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/LEMPO_VIEWPORT_MIGRATION_PLAN.md">Viewport Migration Plan</a>
 and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/docs/viewport-migration-notes.md">migration notes</a>.</p>
 
@@ -1055,8 +1055,8 @@ and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/mai
       <td>Connect the editor to a child viewport host over JSON-lines, coalesce incremental edits, handle gizmo events and window lifecycle, and retain the legacy preview path.</td></tr>
   <tr><td><strong>4 · Editor UX parity</strong></td><td><span class="tag new">Complete</span></td>
       <td>Match the legacy viewport's guides, gizmo, 2D zoom, trails, state colors, shape morph, transport controls and keyboard behavior; document any gaps.</td></tr>
-  <tr><td><strong>5 · Parity &amp; performance gates</strong></td><td><span class="tag planned">In progress · 2/3 checks</span></td>
-      <td>CI compares 21 seeded WebGL golden images (all shapes, blend modes and renderer fallbacks, trails/fields/morph), checks 1,830 Python/C++/TypeScript records, and runs the 100-cycle lifecycle test. The performance gate is still being validated.</td></tr>
+  <tr><td><strong>5 · Parity &amp; performance gates</strong></td><td><span class="tag new">Complete</span></td>
+      <td>CI compares 21 seeded WebGL golden images (all shapes, blend modes and renderer fallbacks, trails/fields/morph), checks 1,830 Python/C++/TypeScript records, runs 100 lifecycle switches, and gates 27 performance measurements against the Phase 0 baseline, 6× CPU throttle, and SwiftShader. Low tier uses a 200-particle preview cap; the viewport displays a notice whenever it truncates an effect.</td></tr>
   <tr><td><strong>6 · Deprecate legacy paths</strong></td><td><span class="tag planned">Gated: Phase 5 + owner approval</span></td>
       <td>Only after parity is proven and the owner approves: make the web viewport default, remove superseded drawlist/OpenGL viewport paths where safe, update packaging/docs, and rebuild.</td></tr>
   <tr><td><strong>7 · Move editor panels to web</strong></td><td><span class="tag planned">Optional / out of scope</span></td>

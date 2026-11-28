@@ -3,7 +3,8 @@
   "scripts": {
     "build:viewport-browser-test": "esbuild preview/viewport/test_browser.ts --bundle --minify --format=esm --outfile=preview/viewport/test_browser.bundle.js",
     "test:viewport-browser": "node preview/run_viewport_browser_test.mjs",
-    "test:viewport-golden": "node preview/test_viewport_golden.mjs"
+    "test:viewport-golden": "node preview/test_viewport_golden.mjs",
+    "bench:viewport": "node bench/run_viewport_benchmark.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.21.0",

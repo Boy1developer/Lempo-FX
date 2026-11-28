@@ -28,6 +28,7 @@ async function main() {
     let threeMemoryBase = null;
     const postDisposeMax = { geometries: 0, textures: 0 };
     const controller = new ViewportController();
+    controller.setQuality("low");
     let previous = null;
     for (let cycle = 0; cycle < cycles; cycle++) {
         const threeMode = cycle % 2 === 0;
@@ -46,6 +47,7 @@ async function main() {
         const viewport = controller.viewport;
         const effect = structuredClone(trailEffects[threeMode ? 1 : 0]);
         effect.type = mode;
+        effect.emitter.maxParticles = Math.max(400, effect.emitter.maxParticles);
         const trails = effect.emitter.trails;
         if (trails)
             trails.hideParticle = false;
@@ -53,6 +55,9 @@ async function main() {
         if (!threeMode)
             await waitFor(() => Boolean(viewport.sceneAdapter?.ready));
         controller.setEffect(effect);
+        const capNotice = host.querySelector("[role='status']");
+        if (!capNotice?.textContent?.includes("Preview capped: 200 / 400 particles"))
+            hudLeaks++;
         controller.patch([{ path: "/emitter/flow", value: 42 + cycle % 7 }]);
         controller.setView({ grid: cycle % 2 === 0, guides: true, stats: true });
         if (host.querySelectorAll(".lempo-viewport-stats").length !== 1)
@@ -108,6 +113,8 @@ async function main() {
     if (host.querySelectorAll("canvas").length !== 0)
         childLeaks++;
     if (host.querySelectorAll(".lempo-viewport-stats").length !== 0)
+        hudLeaks++;
+    if (host.querySelectorAll("[role='status']").length !== 0)
         hudLeaks++;
     const classicWarningStart = warnings.filter((x) => x.includes("pooled classic mesh path")).length;
     const classicCanvas = document.createElement("canvas");

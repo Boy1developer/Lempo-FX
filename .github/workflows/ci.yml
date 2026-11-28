@@ -102,6 +102,17 @@ jobs:
           npm run test:viewport-browser
           npm run test:viewport-golden
 
+      - name: Viewport performance gate (baseline, CPU throttle, SwiftShader)
+        run: npm run bench:viewport
+
+      - name: Upload viewport benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: viewport-performance-report
+          path: bench/viewport-benchmark.json
+          if-no-files-found: ignore
+
       - name: Runtime typecheck + loader test
         run: |
           node node_modules/typescript/bin/tsc -p lempo-runtime/tsconfig.json --noEmit

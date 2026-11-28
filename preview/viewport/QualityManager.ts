@@ -8,7 +8,7 @@ export interface QualityProfile {
 }
 
 const PROFILES: Record<Tier, QualityProfile> = {
-  low: { maxDpr: 1, particleCap: 600, trailSegments: 8 },
+  low: { maxDpr: 1, particleCap: 200, trailSegments: 8 },
   medium: { maxDpr: 1.5, particleCap: 1500, trailSegments: 16 },
   high: { maxDpr: 2, particleCap: 4000, trailSegments: 32 },
 };

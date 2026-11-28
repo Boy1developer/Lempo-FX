@@ -114,6 +114,9 @@ export class PixiScene {
   private maxDpr = 2;
   private particleCap = POOL;
   private renderScale = 1;
+  private trailMeshCap = TRAIL_CAP;
+  private trailStations = TRAIL_ST;
+  private activeTrailMeshUsed = 0;
   private lastGizmoX = Number.NaN;
   private lastGizmoY = Number.NaN;
   private initialized = false;
@@ -123,7 +126,7 @@ export class PixiScene {
   ready = false;
   get lastDrawCalls(): number { return this.drawCalls; }
   get resolution(): number { return this.ready ? this.app.renderer.resolution : 1; }
-  get activeTrailMeshCount(): number { return this.trailMeshes.reduce((total, mesh) => total + (mesh.alpha > 0 ? 1 : 0), 0); }
+  get activeTrailMeshCount(): number { return this.activeTrailMeshUsed; }
 
   constructor(private canvas: HTMLCanvasElement, private engine: ParticleEngine) {}
 
@@ -190,6 +193,9 @@ export class PixiScene {
   setQuality(maxDpr: number, particleCap = POOL, renderScale = 1): void {
     this.maxDpr = Math.max(0.5, Math.min(2, maxDpr));
     this.particleCap = Math.max(1, Math.min(POOL, Math.floor(particleCap)));
+    if (this.particleCap <= 200) { this.trailMeshCap = 8; this.trailStations = 9; }
+    else if (this.particleCap <= 1500) { this.trailMeshCap = 160; this.trailStations = 17; }
+    else { this.trailMeshCap = TRAIL_CAP; this.trailStations = TRAIL_ST; }
     this.renderScale = Math.max(0.5, Math.min(1, renderScale));
     if (this.ready) this.app.renderer.resolution = Math.min(
       this.maxDpr * this.renderScale, window.devicePixelRatio || 1);
@@ -333,14 +339,16 @@ export class PixiScene {
 
   private syncTrailMesh(mesh: PIXI.Mesh, positions: Float32Array, pts: TrailPt[], cfg: TrailCfg,
     wlut: number[], grad: Array<[number, number, number, number]>): void {
-    const ids = strideIndices(pts.length, TRAIL_ST - 1);
+    const ids = strideIndices(pts.length, this.trailStations - 1);
     if (ids.length < 2) { mesh.alpha = 0; return; }
     let r = 0, g = 0, b = 0, samples = 0;
-    for (let i = 0; i < TRAIL_ST; i++) {
-      const t = i / (TRAIL_ST - 1);
-      const pt = pts[ids[Math.min(i, ids.length - 1)]];
-      const prev = pts[ids[Math.max(0, Math.min(i, ids.length - 1) - 1)]];
-      const next = pts[ids[Math.min(ids.length - 1, i + 1)]];
+    let lastX = 0, lastY = 0;
+    for (let i = 0; i < this.trailStations; i++) {
+      const station = Math.min(i, ids.length - 1);
+      const t = i / (this.trailStations - 1);
+      const pt = pts[ids[station]];
+      const prev = pts[ids[Math.max(0, station - 1)]];
+      const next = pts[ids[Math.min(ids.length - 1, station + 1)]];
       const dx = next.x - prev.x, dy = next.y - prev.y;
       const length = Math.hypot(dx, dy) || 1;
       const half = Math.max(0.5, flooredWidth(t, cfg, wlut) / 2);
@@ -348,8 +356,14 @@ export class PixiScene {
       const j = i * 4;
       positions[j] = pt.x + nx; positions[j + 1] = pt.y + ny;
       positions[j + 2] = pt.x - nx; positions[j + 3] = pt.y - ny;
+      lastX = pt.x; lastY = pt.y;
       const [cr, cg, cb] = lutColor(grad, t);
       r += cr; g += cg; b += cb; samples++;
+    }
+    for (let i = this.trailStations; i < TRAIL_ST; i++) {
+      const j = i * 4;
+      positions[j] = positions[j + 2] = lastX;
+      positions[j + 1] = positions[j + 3] = lastY;
     }
     mesh.geometry.getBuffer("aPosition").update();
     mesh.tint = (Math.round(r / samples) << 16) | (Math.round(g / samples) << 8) | Math.round(b / samples);
@@ -362,7 +376,7 @@ export class PixiScene {
     grad: Array<[number, number, number, number]>, now: number,
     key: TrailKey): void {
     const n: number = pts.length;
-    const idx: number[] = strideIndices(n, TRAIL_ST - 1);
+    const idx: number[] = strideIndices(n, this.trailStations - 1);
     const S: number = idx.length;
     if (S < 2) return;
     let acc = 0;
@@ -512,19 +526,23 @@ export class PixiScene {
     // ribbons (cleared + redrawn every frame; hidden without a block)
     const gz0: PIXI.Graphics = this.trails;
     if (!this.trailDynamic) gz0.clear();
-    const tf = this.engine.trailFrame(TRAIL_CAP);
+    const tf = this.engine.trailFrame(this.trailMeshCap);
     if (tf) {
       const list = tf.trails;
-      const use: number = Math.min(list.length, TRAIL_CAP);
+      const use: number = Math.min(list.length, this.trailMeshCap);
       for (let r = 0; r < use; r++) {
         const tr = list[r];
         if (this.trailDynamic) this.syncTrailMesh(this.trailMeshes[r], this.trailPositions[r],
           tr.pts, tf.cfg, tf.wlut, tf.grad);
         else this.drawRibbon(gz0, tr.pts, tf.cfg, tf.wlut, tf.grad, tf.now, tr.key);
       }
-      if (this.trailDynamic) for (let r = use; r < TRAIL_CAP; r++) this.trailMeshes[r].alpha = 0;
+      if (this.trailDynamic) for (let r = use; r < this.activeTrailMeshUsed; r++) this.trailMeshes[r].alpha = 0;
+      this.activeTrailMeshUsed = use;
     }
-    else if (this.trailDynamic) for (const mesh of this.trailMeshes) mesh.alpha = 0;
+    else if (this.trailDynamic) {
+      for (let r = 0; r < this.activeTrailMeshUsed; r++) this.trailMeshes[r].alpha = 0;
+      this.activeTrailMeshUsed = 0;
+    }
     // emitter gizmo (X red / Y blue)
     if (ex !== this.lastGizmoX || ey !== this.lastGizmoY) {
       this.lastGizmoX = ex; this.lastGizmoY = ey;

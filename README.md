@@ -136,7 +136,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 | 2 · Viewport interface & renderers | ✅ In `main` |
 | 3 · Python bridge | ✅ In `main` |
 | 4 · Editor UX parity | ✅ Required parity in `main` (optional vignette omitted) |
-| 5 · Parity & performance gates | 🟡 In progress — golden images and record parity are in CI; performance gate remains |
+| 5 · Parity & performance gates | ✅ Complete — golden images, record parity, browser lifecycle, and 27 performance measurements pass in CI |
 | 6 · Deprecate legacy paths | 🔒 After Phase 5 + owner approval |
 | 7 · Move editor panels to web | Optional / out of scope |
 
@@ -263,6 +263,7 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 | [docs/contracts.md](docs/contracts.md) | Shared contracts, generated bindings, export format, particle record layout |
 | [docs/testing.md](docs/testing.md) | Full test matrix |
 | [docs/viewport-migration-notes.md](docs/viewport-migration-notes.md) | 🚧 Viewport migration notes and renderer compatibility |
+| [docs/viewport-performance.md](docs/viewport-performance.md) | Viewport performance limits, methodology, and accepted benchmark |
 | [APP_STRUCTURE.md](APP_STRUCTURE.md) | App architecture notes |
 | [PROGRESS.md](PROGRESS.md) | Development progress log |
 
@@ -290,7 +291,7 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 - [x] Golden image comparisons for all 12 shapes, 7 blend modes/fallbacks, and trails/fields/morph; seeded particle-record parity across Python, C++, and TypeScript *(viewport migration Phase 5)*
 
 **Planned**
-- [ ] Performance gates against the Phase 0 baseline, 6× CPU throttle, and software WebGL *(remaining Phase 5 work)*
+- [x] Performance gates against the Phase 0 baseline, 6× CPU throttle, and software WebGL; low tier is tuned to 200 particles *(viewport migration Phase 5)*
 - [ ] Retire the legacy viewport paths once parity is proven *(Phase 6)*
 - [ ] Bring the GDevelop extension simulation into explicit particle-record parity with the shared browser-preview engine
 - [ ] Flipbook animation and UV scroll for regular particles (trails already have them), soft particles

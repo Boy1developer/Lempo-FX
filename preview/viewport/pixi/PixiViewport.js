@@ -193,14 +193,14 @@ export class PixiViewport {
     setQuality(quality) {
         this.quality = quality;
         const dpr = quality === "low" ? 1 : quality === "medium" ? 1.5 : 2;
-        const cap = quality === "low" ? 600 : quality === "medium" ? 1500 : 4000;
+        const cap = quality === "low" ? 200 : quality === "medium" ? 1500 : 4000;
         this.sceneAdapter?.setQuality(dpr, cap, this.renderScale);
         this.resize();
     }
     setRenderScale(scale) {
         this.renderScale = Math.max(0.5, Math.min(1, scale));
         const dpr = this.quality === "low" ? 1 : this.quality === "medium" ? 1.5 : 2;
-        const cap = this.quality === "low" ? 600 : this.quality === "medium" ? 1500 : 4000;
+        const cap = this.quality === "low" ? 200 : this.quality === "medium" ? 1500 : 4000;
         this.sceneAdapter?.setQuality(dpr, cap, this.renderScale);
         this.resize();
     }
@@ -211,7 +211,7 @@ export class PixiViewport {
         const w = Math.max(1, Math.floor(width ?? rect.width));
         const h = Math.max(1, Math.floor(height ?? rect.height));
         if (this.sceneAdapter?.ready) {
-            const cap = this.quality === "low" ? 600 : this.quality === "medium" ? 1500 : 4000;
+            const cap = this.quality === "low" ? 200 : this.quality === "medium" ? 1500 : 4000;
             this.sceneAdapter.setQuality(Math.min(dpr, this.quality === "low" ? 1 : this.quality === "medium" ? 1.5 : 2), cap, this.renderScale);
             this.sceneAdapter.resize(w, h, dpr);
             if (this.source)
@@ -257,7 +257,7 @@ export class PixiViewport {
             drawCalls: this.sceneAdapter.lastDrawCalls,
             triangles: particles * 2 + this.sceneAdapter.activeTrailMeshCount * 32,
             particles,
-            particlesCap: tier === "low" ? 600 : tier === "medium" ? 1500 : 4000,
+            particlesCap: tier === "low" ? 200 : tier === "medium" ? 1500 : 4000,
             dpr: this.sceneAdapter.resolution, renderScale: this.renderScale, tier,
         });
         this.statsAt = now;
