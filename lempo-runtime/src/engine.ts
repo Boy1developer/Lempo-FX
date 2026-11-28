@@ -238,7 +238,7 @@ export class ParticleEngine {
   }
 
   /** Live ribbon frame for the render layers (null when inactive). */
-  trailFrame(): {
+  trailFrame(maxTrails = Number.POSITIVE_INFINITY): {
     cfg: TrailCfg; wlut: number[];
     grad: Array<[number, number, number, number]>;
     now: number; trails: Array<{ key: TrailKey; pts: TrailPt[] }>;
@@ -246,7 +246,7 @@ export class ParticleEngine {
     if (!this.trail) return null;
     return {
       cfg: this.trail.cfg, wlut: this.trail.wlut, grad: this.trail.grad,
-      now: this.trail.store.time, trails: this.trail.store.histories(),
+      now: this.trail.store.time, trails: this.trail.store.histories(maxTrails),
     };
   }
 

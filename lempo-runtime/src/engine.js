@@ -177,12 +177,12 @@ export class ParticleEngine {
         return this.trail !== null && this.trail.cfg.hideParticle;
     }
     /** Live ribbon frame for the render layers (null when inactive). */
-    trailFrame() {
+    trailFrame(maxTrails = Number.POSITIVE_INFINITY) {
         if (!this.trail)
             return null;
         return {
             cfg: this.trail.cfg, wlut: this.trail.wlut, grad: this.trail.grad,
-            now: this.trail.store.time, trails: this.trail.store.histories(),
+            now: this.trail.store.time, trails: this.trail.store.histories(maxTrails),
         };
     }
     /** Read-only particle state for external renderers (e.g. the Three.js layer). */

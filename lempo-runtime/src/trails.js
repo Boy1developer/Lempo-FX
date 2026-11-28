@@ -268,11 +268,14 @@ export class TrailStore {
     }
     clear() { this.hist.clear(); this.now = 0; }
     get time() { return this.now; }
-    histories() {
+    histories(limit = Number.POSITIVE_INFINITY) {
         const out = [];
-        for (const [key, pts] of this.hist)
+        for (const [key, pts] of this.hist) {
             if (pts.length >= 2)
                 out.push({ key, pts });
+            if (out.length >= limit)
+                break;
+        }
         return out;
     }
     jitterFrac(key) {

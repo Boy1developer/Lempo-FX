@@ -285,9 +285,12 @@ export class TrailStore {
 
   get time(): number { return this.now; }
 
-  histories(): Array<{ key: TrailKey; pts: TrailPt[] }> {
+  histories(limit = Number.POSITIVE_INFINITY): Array<{ key: TrailKey; pts: TrailPt[] }> {
     const out: Array<{ key: TrailKey; pts: TrailPt[] }> = [];
-    for (const [key, pts] of this.hist) if (pts.length >= 2) out.push({ key, pts });
+    for (const [key, pts] of this.hist) {
+      if (pts.length >= 2) out.push({ key, pts });
+      if (out.length >= limit) break;
+    }
     return out;
   }
 

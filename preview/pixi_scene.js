@@ -552,7 +552,7 @@ export class PixiScene {
         const gz0 = this.trails;
         if (!this.trailDynamic)
             gz0.clear();
-        const tf = this.engine.trailFrame();
+        const tf = this.engine.trailFrame(TRAIL_CAP);
         if (tf) {
             const list = tf.trails;
             const use = Math.min(list.length, TRAIL_CAP);

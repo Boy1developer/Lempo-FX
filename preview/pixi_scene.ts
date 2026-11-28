@@ -512,7 +512,7 @@ export class PixiScene {
     // ribbons (cleared + redrawn every frame; hidden without a block)
     const gz0: PIXI.Graphics = this.trails;
     if (!this.trailDynamic) gz0.clear();
-    const tf = this.engine.trailFrame();
+    const tf = this.engine.trailFrame(TRAIL_CAP);
     if (tf) {
       const list = tf.trails;
       const use: number = Math.min(list.length, TRAIL_CAP);

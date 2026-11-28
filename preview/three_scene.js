@@ -9,14 +9,14 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { SHAPE_ORDER } from "../lempo-runtime/src/index.js";
-import { flooredWidth, lutColor, outerColor, coreColor, flickerFactor, strideIndices, } from "./trails.js";
+import { flooredWidth, lutColor, outerColor, coreColor, flickerFactor, } from "./trails.js";
 const CAP = 4000; // per-shape instance cap (matches engine MAX_POOL)
 const MODEL_POOL_CAP = 150; // pooled model clones (overflow falls back to squares)
 const BASE_DIST = 560;
 // ribbon pool: one 5-wide cross-section strip per trail
 // ([glow, edge, core, edge, glow] -> glow + outer + core in a single draw)
 const TRAIL_POOL = 384;
-const TRAIL_ST = 17; // stations per ribbon (16 segments)
+const TRAIL_ST = 33; // maximum stations per ribbon (32 segments)
 const warnedThreeBlendFallbacks = new Set();
 /** Collapse SkinnedMeshes under root to static Meshes baked in rest pose.
  *
@@ -185,6 +185,9 @@ export class ThreeScene {
         // ribbon strips (trails): pooled 5-wide cross-section meshes sharing one
         // vertex-colored material; hidden when the effect has no trails block
         this.ribbons = [];
+        this.trailMeshCap = 64;
+        this.trailStations = 9;
+        this.activeRibbonCount = 0;
         // flat shapes billboard toward the camera; solids tumble slowly with age
         this.flat = new Set(["square", "billboard", "triangle", "star", "line", "circle", "custom"]);
         const renderOptions = {
@@ -570,12 +573,14 @@ export class ThreeScene {
      * core bands in a single draw). t = 0 at the head (newest point). */
     drawRibbon(mesh, pts, cfg, wlut, grad, now, key) {
         const n = pts.length;
+        const stations = Math.min(n, this.trailStations);
         const pos = mesh.geometry.getAttribute("position");
         const col = mesh.geometry.getAttribute("color");
         const pa = pos.array;
         const ca = col.array;
-        const idx = strideIndices(n, TRAIL_ST - 1);
-        const S = idx.length;
+        const segmentCount = Math.max(1, stations - 1);
+        const span = Math.max(0, n - 1);
+        const S = stations;
         let acc = 0;
         const ks = String(key);
         for (let i = 0; i < ks.length; i++)
@@ -583,18 +588,20 @@ export class ThreeScene {
         const fl = flickerFactor(now, cfg.flickerHz, cfg.flickerAmt, (acc % 1000) / 1000);
         const cam = this.camera.position;
         let sx = 1, sy = 0, sz = 0; // last valid side vector
-        for (let s = 0; s < TRAIL_ST; s++) {
-            const si = s < S ? s : S - 1;
-            const src = pts[idx[si]];
-            const t = S < 2 ? 0 : 1 - idx[si] / (n - 1);
+        for (let s = 0; s < stations; s++) {
+            const pointIndex = span <= segmentCount ? s : Math.round(s * span / segmentCount);
+            const src = pts[pointIndex];
+            const t = S < 2 ? 0 : 1 - pointIndex / span;
             const w = flooredWidth(t, cfg, wlut);
             const [r, g, b, a] = lutColor(grad, t);
             const ao = Math.max(0, Math.min(1, (a / 255) * fl));
             const [er, eg, eb] = outerColor([r, g, b], cfg.edgeColor, cfg.intensity);
             const [cr, cg, cb] = coreColor([r, g, b], cfg.coreColor, cfg.intensity);
             // tangent from neighbours (central difference on strided stations)
-            const p0 = pts[idx[Math.max(0, si - 1)]];
-            const p1 = pts[idx[Math.min(S - 1, si + 1)]];
+            const previousIndex = s === 0 ? pointIndex : span <= segmentCount ? s - 1 : Math.round((s - 1) * span / segmentCount);
+            const nextIndex = s + 1 >= stations ? pointIndex : span <= segmentCount ? s + 1 : Math.round((s + 1) * span / segmentCount);
+            const p0 = pts[previousIndex];
+            const p1 = pts[nextIndex];
             let dx = p1.x - p0.x, dy = p1.y - p0.y, dz = p1.z - p0.z;
             const dl = Math.hypot(dx, dy, dz);
             if (dl > 1e-6) {
@@ -620,26 +627,22 @@ export class ThreeScene {
             const gw = hw + Math.max(0, cfg.glowWidth);
             const ga = ao * Math.max(0, Math.min(1, cfg.glowAlpha));
             const cw = hw * Math.max(0, Math.min(1, cfg.coreWidth));
-            const offs = [-gw, -hw, -cw, 0, cw, hw, gw];
-            const cols = [
-                [er * ga, eg * ga, eb * ga],
-                [er * ao, eg * ao, eb * ao],
-                [cr * ao, cg * ao, cb * ao],
-                [cr * ao, cg * ao, cb * ao],
-                [cr * ao, cg * ao, cb * ao],
-                [er * ao, eg * ao, eb * ao],
-                [er * ga, eg * ga, eb * ga],
-            ];
             for (let v = 0; v < 7; v++) {
-                const o = offs[v];
+                const glowEdge = v === 0 || v === 6;
+                const outerEdge = v === 1 || v === 5;
+                const o = glowEdge ? gw : outerEdge ? hw : v === 2 || v === 4 ? cw : 0;
+                const rr = v === 2 || v === 3 || v === 4 ? cr : er;
+                const gg = v === 2 || v === 3 || v === 4 ? cg : eg;
+                const bb = v === 2 || v === 3 || v === 4 ? cb : eb;
+                const edgeAlpha = glowEdge ? ga : ao;
                 const vi = (s * 7 + v) * 3;
                 pa[vi] = src.x + sx * o;
                 pa[vi + 1] = src.y + sy * o;
                 pa[vi + 2] = src.z + sz * o;
                 // premultiplied into 0..1 like the particle buckets
-                ca[vi] = cols[v][0] / 255;
-                ca[vi + 1] = cols[v][1] / 255;
-                ca[vi + 2] = cols[v][2] / 255;
+                ca[vi] = rr * edgeAlpha / 255;
+                ca[vi + 1] = gg * edgeAlpha / 255;
+                ca[vi + 2] = bb * edgeAlpha / 255;
             }
         }
         pos.needsUpdate = true;
@@ -751,7 +754,7 @@ export class ThreeScene {
         const counts = this.counts.length === this.meshes.length
             ? (this.counts.fill(0), this.counts)
             : (this.counts = new Array(this.meshes.length).fill(0));
-        const tf = this.engine.trailFrame();
+        const tf = this.engine.trailFrame(this.trailMeshCap);
         const hideDots = this.trailOnly && this.engine.trailsHideDots();
         this.classicCount = 0;
         if (!hideDots) {
@@ -816,23 +819,37 @@ export class ThreeScene {
         // ribbons: pooled strips, hidden when the effect has no trails block
         if (tf) {
             const list = tf.trails;
-            const use = Math.min(list.length, TRAIL_POOL);
+            const use = Math.min(list.length, this.trailMeshCap);
             for (let r = 0; r < use; r++) {
                 const tr = list[r];
                 this.drawRibbon(this.ribbons[r], tr.pts, tf.cfg, tf.wlut, tf.grad, tf.now, tr.key);
             }
-            for (let r = use; r < TRAIL_POOL; r++)
+            for (let r = use; r < this.activeRibbonCount; r++)
                 this.ribbons[r].visible = false;
+            this.activeRibbonCount = use;
         }
         else {
-            for (let r = 0; r < TRAIL_POOL; r++)
+            for (let r = 0; r < this.activeRibbonCount; r++)
                 this.ribbons[r].visible = false;
+            this.activeRibbonCount = 0;
         }
         this.renderer.render(this.scene, this.camera);
     }
     setExternalCamera(enabled) { this.externalCamera = enabled; }
     setQuality(maxDpr, particleCap, renderScale = 1) {
         this.particleCap = Math.max(1, Math.min(CAP, Math.floor(particleCap)));
+        if (this.particleCap <= 600) {
+            this.trailMeshCap = 8;
+            this.trailStations = 9;
+        }
+        else if (this.particleCap <= 1500) {
+            this.trailMeshCap = 160;
+            this.trailStations = 17;
+        }
+        else {
+            this.trailMeshCap = TRAIL_POOL;
+            this.trailStations = TRAIL_ST;
+        }
         this.renderScale = Math.max(0.5, Math.min(1, renderScale));
         this.renderer.setPixelRatio(Math.min(2, Math.max(0.5, maxDpr) * this.renderScale, window.devicePixelRatio || 1));
     }
