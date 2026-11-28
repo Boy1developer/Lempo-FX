@@ -304,6 +304,8 @@ Only after the owner approves:
 3. Update `APP_STRUCTURE.md`, `README.md` (features list, project structure, roadmap) and `packaging/LempoParticleEditor.spec` (remove `glfw3.dll`/`render` datas if unused; add the viewport bundle).
 4. Rebuild: `python tools/rebuild_app.py`.
 
+> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. `LEMPO_VIEWPORT` now defaults to `web`; `legacy` remains available while its drawlist, GL, and simulation dependencies are audited for safe removal. Packaging and rebuild changes are pending.
+
 ### Phase 7 — Optional: move the panels to the web (single window)
 
 Out of scope unless the owner asks. If asked: Vite + TS, generate the Trails inspector from `TRAIL_SCHEMA` (79 keys) and the rest from `contracts.json`, package with Tauri/Electron or pywebview; Python becomes tooling only.

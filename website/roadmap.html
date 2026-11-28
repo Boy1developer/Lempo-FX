@@ -51,8 +51,8 @@
 <p class="lead">The viewport migration is tracked in phases. Phases 0–5 are complete, including
 the bridge, required editor parity, golden images, particle-record comparisons, and performance
 gates across normal rendering, 6× CPU throttle, and SwiftShader. The low quality tier is tuned to
-200 preview particles with a visible cap notice. The production editor still uses its Dear PyGui
-viewport by default; Phase 6 is gated on owner approval.</p>
+200 preview particles with a visible cap notice. Phase 6 has switched the startup default to web;
+the legacy drawlist, GL, and simulation dependencies are under review before removal.</p>
 <p>See the full <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/LEMPO_VIEWPORT_MIGRATION_PLAN.md">Viewport Migration Plan</a>
 and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/docs/viewport-migration-notes.md">migration notes</a>.</p>
 
@@ -70,8 +70,8 @@ and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/mai
       <td>Match the legacy viewport's guides, gizmo, 2D zoom, trails, state colors, shape morph, transport controls and keyboard behavior; document any gaps.</td></tr>
   <tr><td><strong>5 · Parity &amp; performance gates</strong></td><td><span class="tag new">Complete</span></td>
       <td>CI compares 21 seeded WebGL golden images (all shapes, blend modes and renderer fallbacks, trails/fields/morph), checks 1,830 Python/C++/TypeScript records, runs 100 lifecycle switches, and gates 27 performance measurements against the Phase 0 baseline, 6× CPU throttle, and SwiftShader. Low tier uses a 200-particle preview cap; the viewport displays a notice whenever it truncates an effect.</td></tr>
-  <tr><td><strong>6 · Deprecate legacy paths</strong></td><td><span class="tag planned">Gated: Phase 5 + owner approval</span></td>
-      <td>Only after parity is proven and the owner approves: make the web viewport default, remove superseded drawlist/OpenGL viewport paths where safe, update packaging/docs, and rebuild.</td></tr>
+  <tr><td><strong>6 · Deprecate legacy paths</strong></td><td><span class="tag planned">In progress</span></td>
+      <td>The owner approved continuing after Phase 5. Web is now the startup default; drawlist, OpenGL, and viewport simulation references are being checked before safe removal, followed by packaging/docs updates and a rebuild.</td></tr>
   <tr><td><strong>7 · Move editor panels to web</strong></td><td><span class="tag planned">Optional / out of scope</span></td>
       <td>Move inspector and other panels to a web UI only if the owner requests this separate follow-on.</td></tr>
 </table></div>

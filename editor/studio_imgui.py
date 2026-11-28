@@ -51,10 +51,10 @@ except Exception:
 
 BUILD_ID = getattr(PS, "BUILD_ID", "b-imgui") + "-imgui"
 APP_VERSION = getattr(PS, "APP_VERSION", "?")
-VIEWPORT_MODE = os.environ.get("LEMPO_VIEWPORT", "legacy").strip().lower()
+VIEWPORT_MODE = os.environ.get("LEMPO_VIEWPORT", "web").strip().lower()
 if VIEWPORT_MODE not in {"legacy", "web"}:
-    PS.debug_log("viewport-mode-invalid", VIEWPORT_MODE, "using legacy")
-    VIEWPORT_MODE = "legacy"
+    PS.debug_log("viewport-mode-invalid", VIEWPORT_MODE, "using web")
+    VIEWPORT_MODE = "web"
 
 # ---------- ImGui dark theme (matches Tk palette) ----------
 BG = (26, 27, 34)
