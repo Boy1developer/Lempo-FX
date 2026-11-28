@@ -52,6 +52,7 @@ jobs:
         run: |
           python core/test_parity.py
           python core/test_behavior.py
+          python tests/test_viewport_parity.py
 
       - name: Python tests (headless UI + blobs)
         run: |
@@ -99,6 +100,7 @@ jobs:
           node preview/test_viewport_contract.mjs
           node preview/test_viewport_quality.mjs
           npm run test:viewport-browser
+          npm run test:viewport-golden
 
       - name: Runtime typecheck + loader test
         run: |

@@ -286,19 +286,29 @@ navigation keys; return focus to Dear PyGui before typing in the inspector.
 The optional vignette is the only item left absent from the legacy feature list;
 it is cosmetic and explicitly optional in the plan.
 
-### Phase 5 — first half: automated browser acceptance (2026-11-28)
+### Phase 5 — parity checks (2026-11-28)
 
-Added `preview/run_viewport_browser_test.mjs` as the Playwright runner for the
-existing real-renderer browser acceptance page. It builds the browser test bundle,
-serves the repository locally, launches headless Chromium with SwiftShader WebGL,
-and fails CI on browser errors or a non-passing result. CI installs Chromium and
-runs the 100-cycle Three.js/PixiJS lifecycle test together with the viewport
-contract and quality checks.
+`preview/run_viewport_browser_test.mjs` runs the real-renderer 100-cycle lifecycle
+acceptance under headless Chromium/SwiftShader. It passes with 50 Three.js and 50
+PixiJS cycles, active trails in both, no canvas/HUD/resource leaks, and no browser
+errors.
 
-Local result: **PASS**, 100 cycles (50 per renderer), active trails in both modes,
-zero canvas/HUD/resource leaks, zero browser errors, and WebGL available through
-software rendering. This establishes automated renderer/lifecycle coverage; it is
-not a golden-image comparison. Golden references, browser-to-Python/C++ particle
-record parity, and the 6× CPU-throttle/performance gates remain for the rest of
-Phase 5.
+`preview/test_viewport_golden.mjs` captures fixed-time 480×320 software-WebGL
+images and compares them against 21 committed references. Coverage includes all
+12 shapes, each contract blend mode, the Pixi Lighten and Three Overlay fallbacks,
+and a combined trails/fields/morph effect. Drift limits: at most 2.5% of pixels
+may differ by more than 20 channel values, and mean per-channel error must stay
+at or below 1.5. Local result: **21/21 passed with zero pixel drift**.
+
+`tests/test_viewport_parity.py` compares the available shared particle-record
+fields from the Python reference, C++ core, and TypeScript engine over 60 frames.
+The deterministic probe deliberately uses a point zone, fixed speed, and zero
+spread because those remove differences caused only by the runtimes' distinct
+random streams. It compares position and shape across all three, and age between
+Python and TypeScript. Local result: **1,830/1,830 records passed** (positions
+Python/C++ exact; Python/TS within 1e-3; age within 1e-5).
+
+The only remaining Phase 5 item is the benchmark gate under normal rendering,
+6× CPU throttle, and software rendering. Benchmark runs must produce a valid
+report before Phase 5 can be marked complete.
 

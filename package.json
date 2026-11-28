@@ -2,7 +2,8 @@
   "license": "MIT",
   "scripts": {
     "build:viewport-browser-test": "esbuild preview/viewport/test_browser.ts --bundle --minify --format=esm --outfile=preview/viewport/test_browser.bundle.js",
-    "test:viewport-browser": "node preview/run_viewport_browser_test.mjs"
+    "test:viewport-browser": "node preview/run_viewport_browser_test.mjs",
+    "test:viewport-golden": "node preview/test_viewport_golden.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.21.0",
@@ -12,6 +13,7 @@
   "devDependencies": {
     "@types/three": "0.185.1",
     "esbuild": "^0.28.2",
-    "playwright": "^1.65.1"
+    "playwright": "^1.65.1",
+    "pngjs": "^7.0.0"
   }
 }
