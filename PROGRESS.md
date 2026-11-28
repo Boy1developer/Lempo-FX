@@ -408,3 +408,7 @@ Rebuild after 2D zoom fix: REBUILD_OK 26.4 MB smoke True.
 - Changed the editor startup default from `LEMPO_VIEWPORT=legacy` to `web`; explicit `LEMPO_VIEWPORT=legacy` still selects the embedded renderer during the removal work. Invalid values now fall back to `web`.
 - Updated README, architecture notes, the migration plan, and the published roadmap to show Phase 5 complete and Phase 6 underway.
 - **Verification:** `python -m py_compile editor/studio_imgui.py` and direct `python tests/test_viewport_bridge.py` passed. The environment does not have pytest installed, so the test script was run directly. Remaining drawlist/GL/simulation references are being audited before deletion; packaging and app rebuild are not yet complete.
+
+## Viewport migration — Phase 6 — step 2 (2026-11-28, main)
+- In the default web mode, the Dear PyGui viewport area now explains that the renderer runs in the separate pywebview window. The per-frame Python/C++ simulation, DPG drawlist rendering, raster upload, and old viewport navigation are skipped; editor shortcuts, inspector patch flushing, curve-edit commits, and transport messages remain active. Explicit `LEMPO_VIEWPORT=legacy` still retains the previous renderer during this transition.
+- **Verification:** `python tests/test_imgui_build.py` passed with the web-mode UI. Legacy GL code remains referenced by the separate Tk editor and benchmark/tests, so `render/gl_view.py` is not safe to delete in this step. Continue auditing package contents and remaining simulation coupling before Phase 6 cleanup/rebuild.

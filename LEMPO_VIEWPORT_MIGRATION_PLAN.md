@@ -304,7 +304,7 @@ Only after the owner approves:
 3. Update `APP_STRUCTURE.md`, `README.md` (features list, project structure, roadmap) and `packaging/LempoParticleEditor.spec` (remove `glfw3.dll`/`render` datas if unused; add the viewport bundle).
 4. Rebuild: `python tools/rebuild_app.py`.
 
-> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. `LEMPO_VIEWPORT` now defaults to `web`; `legacy` remains available while its drawlist, GL, and simulation dependencies are audited for safe removal. Packaging and rebuild changes are pending.
+> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. `LEMPO_VIEWPORT` now defaults to `web`, and the Dear PyGui frame no longer runs its duplicate Python/C++ viewport simulation or drawlist/raster renderer in that mode. The legacy renderer remains behind `LEMPO_VIEWPORT=legacy` while its dependencies are audited. `render/gl_view.py` is still required by the separate Tk editor and profiling/tests, so it cannot be removed as an unused runtime file. Packaging and rebuild changes are pending.
 
 ### Phase 7 — Optional: move the panels to the web (single window)
 

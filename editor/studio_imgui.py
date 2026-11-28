@@ -3625,7 +3625,14 @@ def build_timeline():
 def build_viewport():
     with dpg.child_window(tag="vp_child", autosize_x=True, height=-1,
                           border=False):
-        dpg.add_drawlist(tag="vp_draw", width=800, height=536)
+        if VIEWPORT_MODE == "legacy":
+            dpg.add_drawlist(tag="vp_draw", width=800, height=536)
+        else:
+            dpg.add_text(
+                "The web viewport runs in its own window. Use Reopen viewport "
+                "if you closed it.",
+                tag="web_viewport_notice", wrap=540,
+            )
         build_timeline()
 
 
@@ -4772,6 +4779,27 @@ def frame():
         APP.sim.last_t = t0
         if APP._sim_paused:
             dt = 0.0
+        if VIEWPORT_MODE == "web":
+            # The web viewport owns simulation and drawing in this mode. Keep
+            # editor shortcuts, curve-edit commits, and bridge patches on the
+            # Dear PyGui frame thread without stepping the legacy simulation.
+            handle_keys()
+            _trail_editors_release_poll()
+            now = time.time()
+            try:
+                edit_button_down = dpg.is_mouse_button_down(
+                    dpg.mvMouseButton_Left)
+            except Exception:
+                edit_button_down = False
+            if getattr(APP, "_need_commit", False) and not edit_button_down \
+                    and now - APP._last_edit > 0.12 and not APP._restoring:
+                APP._need_commit = False
+                APP.history_commit()
+            flush_web_viewport_patches(now=now)
+            auto = os.environ.get("LEMPO_AUTO")
+            if auto in MODE_BY_ID and dpg.is_item_shown("chooser_win"):
+                choose(auto)
+            return
         eff = APP.cached_effect()
         try:
             cw, ch = (int(v) for v in dpg.get_item_rect_size("vp_child"))
