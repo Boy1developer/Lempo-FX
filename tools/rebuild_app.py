@@ -5,9 +5,11 @@ Does: py_compile gate -> refresh C++ core if stale -> PyInstaller (spec has
 icon + datas + hiddenimports) -> smoke-boot exe -> (re)create shortcut ->
 cleanup. Usage: python tools/rebuild_app.py (run from the repo root)
 """
+import csv
 import os
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -25,9 +27,11 @@ def run(cmd, **kw):
 def exe_running():
     try:
         out = subprocess.run(
-            ["tasklist", "/FI", "IMAGENAME eq LempoParticleEditor.exe", "/FO", "CSV"],
+            ["tasklist", "/FI", "IMAGENAME eq LempoParticleEditor.exe", "/FO", "CSV", "/NH"],
             capture_output=True, text=True, cwd=ROOT).stdout
-        return "LempoParticleEditor.exe" in out and out.count("\n") > 1
+        return any(row and row[0].strip('"').casefold() ==
+                   "LempoParticleEditor.exe".casefold()
+                   for row in csv.reader(out.splitlines()))
     except Exception:
         return False
 
@@ -53,17 +57,40 @@ def main():
     if not os.path.isfile(EXE):
         sys.exit("ABORT: exe missing after build.")
     print(f"exe: {os.path.getsize(EXE) / 1e6:.1f} MB")
-    # 4) smoke boot
-    p = subprocess.Popen([EXE], cwd=ROOT)
+    # 4) smoke boot through the bundled web viewport; don't accept a live DPG
+    # window unless its child WebView reports that the page finished loading.
+    ready_marker = os.path.join(
+        tempfile.gettempdir(), f"lempo-viewport-ready-{os.getpid()}.txt")
     try:
-        time.sleep(9)
-        alive = p.poll() is None
-        print("smoke boot alive after 9s:", alive)
-        if not alive:
-            sys.exit(f"ABORT: exe exited early with code {p.returncode}.")
+        os.remove(ready_marker)
+    except FileNotFoundError:
+        pass
+    smoke_env = os.environ.copy()
+    smoke_env["LEMPO_SMOKE_READY_FILE"] = ready_marker
+    p = subprocess.Popen([EXE, "--smoke", "60"], cwd=ROOT, env=smoke_env)
+    try:
+        deadline = time.monotonic() + 75
+        while p.poll() is None and not os.path.isfile(ready_marker) and \
+                time.monotonic() < deadline:
+            time.sleep(0.25)
+        if not os.path.isfile(ready_marker):
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
+                           capture_output=True, check=False)
+            sys.exit("ABORT: bundled viewport page did not become ready.")
+        try:
+            code = p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["taskkill", "/PID", str(p.pid), "/T", "/F"],
+                           capture_output=True, check=False)
+            sys.exit("ABORT: editor did not close after the viewport smoke run.")
+        if code != 0:
+            sys.exit(f"ABORT: smoke run exited with code {code}.")
+        print("smoke boot: viewport page loaded and editor shut down cleanly")
     finally:
-        if p.poll() is None:
-            p.kill()
+        try:
+            os.remove(ready_marker)
+        except FileNotFoundError:
+            pass
     # 5) shortcut with the special icon (recreated every time)
     ps = (f"$ws = New-Object -ComObject WScript.Shell; "
           f"$sc = $ws.CreateShortcut('{LNK}'); "

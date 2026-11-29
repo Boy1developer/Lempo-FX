@@ -3,27 +3,11 @@
 # Layout: this file lives in packaging/; every path below is anchored at
 # the repo root so the build works no matter the invoking CWD.
 # (PyInstaller execs the spec without __file__; it provides SPECPATH.)
-# Cross-platform: Windows (.ico + glfw3.dll), Linux/macOS (.so, icon skip).
+# Cross-platform web-viewport build; the retired DPG raster/GL preview is not packaged.
 import os as _os
 
 _SPEC_DIR = SPECPATH  # directory containing this spec file
 _ROOT = _os.path.dirname(_SPEC_DIR)
-
-_glfw_datas = []
-try:
-    import glfw as _glfw_mod
-    _gdir = _os.path.dirname(_glfw_mod.__file__)
-    # native library shipped inside the glfw wheel, per platform
-    _glfw_natives = (("glfw3.dll", "msvcr120.dll") if _os.name == "nt"
-                     else tuple(_f for _f in (_os.listdir(_gdir) if _os.path.isdir(_gdir) else [])
-                                if _f.endswith(".so") or ".so." in _f))
-    for _dll in _glfw_natives:
-        _p = _os.path.join(_gdir, _dll)
-        if _os.path.isfile(_p):
-            _glfw_datas.append((_p, "glfw"))
-except Exception:
-    pass
-
 
 def _data(src, dst=None):
     return (_os.path.join(_ROOT, src), dst or src)
@@ -33,14 +17,14 @@ a = Analysis(
     [_os.path.join(_ROOT, 'editor', 'studio_imgui.py')],
     pathex=[_ROOT],
     binaries=[],
-    datas=[_data('preview'), _data('assets'), _data('render'), _data('presets'), _data('node_modules/three/build/three.module.js', 'node_modules/three/build'), _data('node_modules/pixi.js/dist/pixi.mjs', 'node_modules/pixi.js/dist')] + _glfw_datas,
-    hiddenimports=['particle_core', 'render.gl_view', 'glfw', 'dearpygui',
+    datas=[_data('preview'), _data('assets'), _data('presets'), _data('node_modules/three/build/three.module.js', 'node_modules/three/build'), _data('node_modules/pixi.js/dist/pixi.mjs', 'node_modules/pixi.js/dist')],
+    hiddenimports=['dearpygui',
                    'particle_studio', 'trail_widgets', 'trail_templates_ui',
                    'trail_render', 'viewport_host', 'webview'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    excludes=['glfw', 'particle_core', 'render'],
     noarchive=False,
     optimize=0,
 )

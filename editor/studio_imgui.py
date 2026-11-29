@@ -37,10 +37,7 @@ import dearpygui.dearpygui as dpg
 import particle_studio as PS
 import mesh_cache
 
-try:
-    import raster_view as RV
-except Exception:
-    RV = None
+RV = None  # The Dear PyGui app now renders exclusively in the web viewport.
 
 try:
     import particle_core as _CPP_MOD
@@ -51,10 +48,11 @@ except Exception:
 
 BUILD_ID = getattr(PS, "BUILD_ID", "b-imgui") + "-imgui"
 APP_VERSION = getattr(PS, "APP_VERSION", "?")
-VIEWPORT_MODE = os.environ.get("LEMPO_VIEWPORT", "web").strip().lower()
-if VIEWPORT_MODE not in {"legacy", "web"}:
-    PS.debug_log("viewport-mode-invalid", VIEWPORT_MODE, "using web")
-    VIEWPORT_MODE = "web"
+_VIEWPORT_MODE_REQUESTED = os.environ.get("LEMPO_VIEWPORT", "web").strip().lower()
+if _VIEWPORT_MODE_REQUESTED != "web":
+    PS.debug_log("viewport-mode-legacy-removed", _VIEWPORT_MODE_REQUESTED,
+                 "using web")
+VIEWPORT_MODE = "web"
 
 # ---------- ImGui dark theme (matches Tk palette) ----------
 BG = (26, 27, 34)
@@ -600,6 +598,7 @@ class App:
         self._status_col = OK
         self._viewport_bridge = None
         self._viewport_events = queue.Queue()
+        self._viewport_ready = False
         self._viewport_closing = False
         self._viewport_reopen_offered = False
         self._viewport_stats = None
@@ -2205,6 +2204,14 @@ def _drain_viewport_events():
         elif event == "keyUp":
             APP._viewport_held_keys.discard(str(message.get("code", "")))
         elif event == "ready":
+            APP._viewport_ready = True
+            ready_path = os.environ.get("LEMPO_SMOKE_READY_FILE")
+            if ready_path:
+                try:
+                    with open(ready_path, "w", encoding="utf-8") as marker:
+                        marker.write("ready\n")
+                except OSError as exc:
+                    PS.debug_log("viewport-smoke-marker-failed", str(exc)[:200])
             APP.set_status("Web viewport ready", OK)
             PS.debug_log("viewport-web-ready", message)
         elif event == "error":
@@ -3625,14 +3632,11 @@ def build_timeline():
 def build_viewport():
     with dpg.child_window(tag="vp_child", autosize_x=True, height=-1,
                           border=False):
-        if VIEWPORT_MODE == "legacy":
-            dpg.add_drawlist(tag="vp_draw", width=800, height=536)
-        else:
-            dpg.add_text(
-                "The web viewport runs in its own window. Use Reopen viewport "
-                "if you closed it.",
-                tag="web_viewport_notice", wrap=540,
-            )
+        dpg.add_text(
+            "The web viewport runs in its own window. Use Reopen viewport "
+            "if you closed it.",
+            tag="web_viewport_notice", wrap=540,
+        )
         build_timeline()
 
 
@@ -5121,7 +5125,7 @@ def main():
             frame()
             dpg.render_dearpygui_frame()
             n += 1
-            if smoke and n >= smoke:
+            if smoke and n >= smoke and APP._viewport_ready:
                 print(f"SMOKE-OK frames={n} parts={APP._n_show} fps={APP._fps}")
                 break
     finally:

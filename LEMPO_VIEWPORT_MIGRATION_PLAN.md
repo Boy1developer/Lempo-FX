@@ -304,7 +304,7 @@ Only after the owner approves:
 3. Update `APP_STRUCTURE.md`, `README.md` (features list, project structure, roadmap) and `packaging/LempoParticleEditor.spec` (remove `glfw3.dll`/`render` datas if unused; add the viewport bundle).
 4. Rebuild: `python tools/rebuild_app.py`.
 
-> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. `LEMPO_VIEWPORT` now defaults to `web`, and the Dear PyGui frame no longer runs its duplicate Python/C++ viewport simulation or drawlist/raster renderer in that mode. The legacy renderer remains behind `LEMPO_VIEWPORT=legacy` while its dependencies are audited. `render/gl_view.py` is still required by the separate Tk editor and profiling/tests, so it cannot be removed as an unused runtime file. Packaging and rebuild changes are pending.
+> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. The Dear PyGui editor now uses only the web viewport; setting `LEMPO_VIEWPORT=legacy` no longer restores its embedded renderer. The duplicate per-frame Python/C++ simulation and DPG drawlist/raster render loop are bypassed. The PyInstaller spec no longer packages GLFW, `render/`, or `particle_core`. The source `render/gl_view.py` and GL tests remain because the separate Tk editor, benchmarks, and developer tests still import them. This is a deliberate deviation from removing shared source files; the Dear PyGui package itself no longer ships these dependencies. The frozen app is rebuilt at 33.4 MB, its viewport reached `ready`, and the smoke process exited cleanly. Unreachable DPG drawlist helpers/tests are still open cleanup work.
 
 ### Phase 7 — Optional: move the panels to the web (single window)
 

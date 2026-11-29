@@ -125,7 +125,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 
 - **Shared browser-preview simulation** *(Phase 1)* — the Three.js, PixiJS and Canvas adapters consume one renderer-agnostic TypeScript engine (`lempo-runtime/`) and its reusable typed-array particle frames; they do not each implement their own simulation. Seeded 120-frame regression snapshots check that preview behavior is preserved.
 - **Viewport adapters** *(Phase 2)* — contract-based `ThreeViewport` and `PixiViewport`, switchable through `ViewportController.setMode()`, with adaptive quality, persisted manual quality, and a live stats HUD. The controller owns the preview's animation-frame loop (Pixi's automatic ticker is disabled). Both paths passed a 100-cycle Chromium/WebGL lifecycle check, and Three's instanced and pooled classic fallback paths are exercised.
-- **Python viewport bridge** *(Phase 3, complete; Phase 6 in progress)* — the editor now defaults to the pywebview host; set `LEMPO_VIEWPORT=legacy` to use the former embedded preview while it remains available. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page mounts the contract-based Three.js or PixiJS viewport, consumes bridge setEffect/patch/view/transport messages without polling `last_effect.json`, and forwards viewport keyboard input to the editor. The file remains live for legacy preview mode. Undo/redo retains its 100-state limit and slider edits commit after mouse release. Closing the viewport window is detected and the user is offered to reopen it.
+- **Python viewport bridge** *(Phase 3, complete; Phase 6 in progress)* — the Dear PyGui editor uses the pywebview viewport exclusively. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page mounts the contract-based Three.js or PixiJS viewport, consumes bridge setEffect/patch/view/transport messages without polling `last_effect.json`, and forwards viewport keyboard input to the editor. Closing the viewport window is detected and the user is offered to reopen it.
 - **Renderer versions** — the preview pins Three.js `0.185.1`, matching GDevelop 5.6.284. Browser PixiJS `8.21` is still a different major from GDevelop's `7.4.2`; the compatibility difference is documented in the [migration notes](docs/viewport-migration-notes.md).
 - **Still open** — the GDevelop extension keeps its own simulation, so particle-record parity between the browser preview and the game runtime is not complete yet.
 
@@ -137,7 +137,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 | 3 · Python bridge | ✅ In `main` |
 | 4 · Editor UX parity | ✅ Required parity in `main` (optional vignette omitted) |
 | 5 · Parity & performance gates | ✅ Complete — golden images, record parity, browser lifecycle, and 27 performance measurements pass in CI |
-| 6 · Deprecate legacy paths | 🔒 After Phase 5 + owner approval |
+| 6 · Deprecate legacy paths | 🟡 Web-only DPG package rebuilt; unreachable source helpers remain under review |
 | 7 · Move editor panels to web | Optional / out of scope |
 
 ---
@@ -230,7 +230,7 @@ The shared data contract and named constants live in one place: [`contracts/cont
 | --- | --- |
 | `editor/` | Desktop app — Dear PyGui UI (`studio_imgui.py`), Tk fallback and shared logic layer (`particle_studio.py`) |
 | `core/` | C++ simulation core (`particle_core.cpp`) + parity and behavior tests |
-| `render/` | In-editor OpenGL renderer and render tests |
+| `render/` | Retained OpenGL renderer for the Tk editor and developer tests; not shipped in the Dear PyGui app |
 | `preview/` | Browser fast preview (Three.js / PixiJS) and its tests. 🚧 Also: Canvas adapter, shared viewport contracts/controller/services, Three.js scene adapter with camera/gizmo/view-helper, entry points |
 | `lempo-runtime/` | 🚧 Typed effect loader plus the renderer-agnostic TypeScript engine and trail math used by the browser preview; GDevelop retains a separate runtime implementation |
 | `contracts/` | Shared contracts (`contracts.json`) and generated bindings (`gen/`) |

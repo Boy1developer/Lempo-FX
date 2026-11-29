@@ -1,6 +1,6 @@
 # بنية مشروع Lempo Particle Editor
 
-> وصف للبنية الموجودة حاليًا. واجهة المحرر الأساسية ما زالت Dear PyGui؛ يبدأ مضيف الـviewport عبر `LEMPO_VIEWPORT=web` افتراضيًا، ويمكن اختيار `legacy` لتشغيل المعاينة المضمنة أثناء إزالتها. يبدأ وضع web بـ`ViewportBridge` ويرسل التأثير الحالي، ثم يجمع فروق JSON Pointer ويرسل patches بمعدل أقصى 30 رسالة/ثانية، مع إعادة تحميل كاملة عند التغييرات البنيوية. يستقبل `preview/main.ts` رسائل setEffect/patch/setView/transport عبر الحدث ولا يشغّل polling لـ`last_effect.json` في وضع bridge؛ يظل الملف يُحدّث عند اختيار وضع legacy. يوفر الشريط السفلي Play/Pause وRestart للمحاكيين معًا. ترسل صفحة الـviewport أحداث لوحة المفاتيح إلى المحرر للتنقل والاختصارات، وتفرغ المفاتيح المضغوطة عند فقدان التركيز؛ الحقول القابلة للتحرير داخل صفحة الويب تحتفظ بالكتابة. تجميع undo/redo يحتفظ بحد 100 حالة ويثبّت تعديل السحب بعد إفلات زر الفأرة. عند إغلاق نافذة الـviewport من قبل المستخدم، يُعرض خيار إعادة الفتح عبر زر "Reopen viewport". اكتمل تكامل bridge في Phase 3 وتوافق Phase 4. اكتملت بوابات Phase 5: اختبار دورة حياة Chromium/WebGL، مقارنات صور golden، تحقق سجلات Python/C++/TypeScript، و27 قياس أداء عبر القوالب و6× CPU وSwiftShader؛ حد الجودة المنخفضة 200 جسيم وثمانية مسارات trails بثمانية مقاطع. Phase 6 بدأ بتحويل الوضع الافتراضي إلى web، وجاري تدقيق مسارات الرسم القديمة قبل حذفها.
+> وصف للبنية الموجودة حاليًا. واجهة المحرر الأساسية ما زالت Dear PyGui؛ يعمل مضيف الـviewport عبر `ViewportBridge` وpywebview حصريًا، من دون خيار `LEMPO_VIEWPORT=legacy`. يرسل المحرر التأثير الحالي، ثم يجمع فروق JSON Pointer ويرسل patches بمعدل أقصى 30 رسالة/ثانية، مع إعادة تحميل كاملة عند التغييرات البنيوية. يستقبل `preview/main.ts` رسائل setEffect/patch/setView/transport عبر الحدث ولا يشغّل polling لـ`last_effect.json`. يوفر الشريط السفلي Play/Pause وRestart للمحاكاة. ترسل صفحة الـviewport أحداث لوحة المفاتيح إلى المحرر وتفرغ المفاتيح المضغوطة عند فقدان التركيز؛ الحقول القابلة للتحرير داخل صفحة الويب تحتفظ بالكتابة. تجميع undo/redo يحتفظ بحد 100 حالة ويثبّت تعديل السحب بعد إفلات زر الفأرة. عند إغلاق نافذة الـviewport من قبل المستخدم، يُعرض خيار إعادة الفتح عبر زر "Reopen viewport". اكتمل تكامل bridge في Phase 3 وتوافق Phase 4. اكتملت بوابات Phase 5: اختبار دورة حياة Chromium/WebGL، مقارنات صور golden، تحقق سجلات Python/C++/TypeScript، و27 قياس أداء عبر القوالب و6× CPU وSwiftShader؛ حد الجودة المنخفضة 200 جسيم وثمانية مسارات trails بثمانية مقاطع. Phase 6 أوقف حلقة الرسم والمحاكاة القديمة في المحرر ويحدّث ملفات التوزيع لإخراجها من نسخة Dear PyGui.
 
 ## 1) شجرة المشروع
 
@@ -10,7 +10,7 @@ Lempo-FX/
 │   ├── studio_imgui.py          # المحرر الرئيسي: Dear PyGui والـviewport ثنائي/ثلاثي الأبعاد
 │   ├── viewport_bridge.py       # إدارة عملية viewport-host ورسائل JSON Lines وأحداثه
 │   ├── particle_studio.py       # منطق مشترك ومحرك Python وواجهة Tk الاحتياطية
-│   ├── raster_view.py           # يربط رندر OpenGL بصورة GPU داخل DPG عند كثافة الجسيمات
+│   ├── raster_view.py           # مسار raster قديم؛ غير مستخدم أو مشحون في محرر DPG
 │   ├── mesh_cache.py            # قراءة وتحضير النماذج المخصصة
 │   ├── viewport_host.py         # مضيف pywebview: يعرض صفحة المعاينة ويرحّل JSON Lines
 │   ├── trail_render.py          # حسابات رسم شرائط trails
@@ -82,12 +82,12 @@ Lempo-FX/
 
 | المكوّن | المسؤولية الحالية |
 |---|---|
-| `editor/studio_imgui.py` | واجهة Dear PyGui، المحرر والـinspector، اختيار وضع 2D/3D، عرض الجسيمات، تفاعل الفأرة والاختصارات، undo/redo، والتصدير. يبدأ `ViewportBridge` افتراضيًا مع `LEMPO_VIEWPORT=web`؛ يظل `legacy` متاحًا مؤقتًا كخيار. يستقبل تحريك gizmo من المضيف ويحدّث موضع المعاينة في `APP.emitter2d` أو `APP.emitter_pos` ويعرضه تحت قسم Emitter؛ الموضع للمعاينة ولا يدخل في JSON التصدير. يوفّر Play/Pause وRestart للمحاكيين، ويضم أحداث لوحة المفاتيح القادمة من viewport إلى معالجة التنقل والاختصارات، مع حفظ حالة الإيقاف عند إعادة فتح المضيف. يمرّر `--viewport-host` للمضيف كعملية فرعية. |
+| `editor/studio_imgui.py` | واجهة Dear PyGui، المحرر والـinspector، اختيار وضع 2D/3D، التفاعل والاختصارات، undo/redo، والتصدير. يستخدم `ViewportBridge` ومضيف pywebview؛ لا يشغّل حلقة الرسم أو المحاكاة القديمة داخل واجهة DPG. يستقبل تحريك gizmo من المضيف ويحدّث موضع المعاينة في `APP.emitter2d` أو `APP.emitter_pos` ويعرضه تحت قسم Emitter؛ الموضع للمعاينة ولا يدخل في JSON التصدير. يوفّر Play/Pause وRestart للمحاكيين، ويضم أحداث لوحة المفاتيح القادمة من viewport إلى معالجة اختصارات المحرر، مع حفظ حالة الإيقاف عند إعادة فتح المضيف. يمرّر `--viewport-host` للمضيف كعملية فرعية. |
 | `editor/viewport_bridge.py` | يدير عملية viewport-host وأنابيب JSON Lines، ويرسل setEffect/patch/transport/tool/view/quality بأرقام تسلسلية، ويتضمن خيار `trailOnly` في إعداد العرض. يرحّل أيضًا keyDown/keyUp من صفحة viewport إلى المحرر. يتيح callbacks لأحداث ready وemitterMoved وpick وstats وerror وخروج العملية. يستدعيه `studio_imgui.py` خلف `LEMPO_VIEWPORT=web`؛ patches التجميعية محدودة بـ30 رسالة/ثانية. |
 | `editor/viewport_host.py` | يحمّل `preview/live_effect.html` داخل pywebview، يمرر رسائل المحرر إلى حدث JavaScript `lempo-viewport-message`، ويكتب رسائل الصفحة القادمة عبر `window.pywebview.api.send_message` إلى stdout بصيغة JSON Lines. يراقب EOF على stdin ويغلق النافذة عند انتهاء عملية المحرر. |
 | `editor/particle_studio.py` | القيم الافتراضية والقوالب والتحقق ومحاكاة Python، والمنطق الذي تستخدمه واجهة Tk الاحتياطية. |
-| `editor/raster_view.py` و`render/gl_view.py` | يقدّمان مسار raster اختياريًا: GLFW/OpenGL يرسم خارج الشاشة ثم تُرفع صورة إلى DPG. يبقى رسم الخلفيات والأدلة والتفاعل في طبقة DPG. عند تعذر المسار أو عدم انطباقه يستمر الرسم بالـdrawlist. |
-| `core/particle_core.cpp` | تنفيذ C++ اختياري لمحاكاة الجسيمات. يستخدمه المحرر متى توفرت الوحدة الأصلية؛ توجد محاكاة Python كمسار احتياطي. |
+| `editor/raster_view.py` و`render/gl_view.py` | مسار raster لـDear PyGui قديم وغير مستخدم في التطبيق المعبأ. يبقى `GLView` في المصدر لأن محرر Tk وbenchmarks واختبارات المطور تستورده. |
+| `core/particle_core.cpp` | تنفيذ C++ لمحاكاة الجسيمات تستخدمه اختبارات/أدوات ومحرر Tk القديم؛ لم يعد ضمن حزمة Dear PyGui التي تعرض المعاينة في viewport web. |
 | `preview/` | معاينة المتصفح مع محوّلات Three.js وPixiJS وCanvas. `preview.ts` يعيد تصدير محرك المحاكاة من `lempo-runtime`، والمحرك يسلّم بيانات الجسيمات عبر typed arrays معاد استخدامها؛ `canvas_renderer.ts` يعزل fallback الرسم على Canvas. `viewport/` يضم العقد والمتحكم ومدير الجودة وHUD ووسائط النقل، إضافة إلى محوّلي `ThreeViewport` و`PixiViewport`. محوّل Three.js يستخدم Orbit/TransformControls وViewHelper وInstancedMesh buckets كسولة ومخازن trails معاد استخدامها. محوّل Pixi يستخدم `ParticleContainer` لكل شكل، pan/zoom وgizmo وأدلة zone/cone ثنائية الأبعاد يعاد رسمها عند تغير الإعدادات أو الموضع أو الحجم، إضافة إلى quad meshes ديناميكية للـtrails. `ViewportController` يملك حلقة الرسم الواحدة ويبدل المحوّلات. صفحة `live_effect.html` مجمعة دون جلب مكتبات عبر الشبكة؛ في وضع `?transport=bridge` يركّب `main.ts` المحوّل المناسب عبر المتحكم ويطبّق رسائل setEffect/patch/view/transport عليه، ويرسل إحداثيات gizmo وأحداث لوحة المفاتيح إلى المحرر؛ أما المعاينة العادية فتحتفظ بمسار ThreeScene/PixiScene وpolling لـ`last_effect.json`.
 | `AdvancedParticleEmitter.json` | تنفيذ الإكستنشن داخل GDevelop، ويستهلك التأثيرات المصدرة. يتطلب الإصدار الحالي GDevelop 5.6.284 أو أحدث لعرض 3D بالمقياس الصحيح. |
 | `lempo-runtime/` | مصدر TypeScript مشترك: تحميل/تحقق التأثير، محرك المحاكاة النقي `src/engine.ts`، وحسابات trails النقية `src/trails.ts`. لا يعتمد المحرك على Three.js أو PixiJS؛ الإكستنشن داخل GDevelop ما زال تنفيذًا منفصلًا ولم تكتمل مطابقته. |
@@ -95,10 +95,9 @@ Lempo-FX/
 
 ### مسار رسم الـviewport الحالي
 
-1. `studio_imgui.py` يحدّث المحاكاة لكل إطار، باستخدام C++ عند توفره أو Python كبديل.
-2. إذا كان raster متاحًا وينطبق على المشهد، يرسم `raster_view.py` طبقة الجسيمات في صورة OpenGL؛ ثم يرسم DPG الأدلة وواجهات التحكم فوقها.
-3. عند عدم استخدام raster، يرسم DPG الجسيمات ومكونات المشهد عبر drawlist مباشرة. trails تظهر في طبقة الـviewport ولا تستخدم مسار raster نفسه.
-4. واجهة Dear PyGui تحتوي مؤقتًا على مسارات عرض قديمة لأغراض الرجوع. الوضع `LEMPO_VIEWPORT=web` أصبح الافتراضي ويبدأ `studio_imgui.py` المضيف كعملية فرعية ويرسل التعديلات إليه عبر `ViewportBridge`؛ يستقبل المضيف رسائل الصفحة ويرحّلها عبر JSON Lines. عند إغلاق نافذة المضيف يظهر خيار إعادة فتحها. اكتمل تكامل bridge في Phase 3، وتوافق المحرر في Phase 4، وبوابات الأداء والتكافؤ في Phase 5. Phase 6 تزيل مسارات العرض القديمة بعد التحقق من الاعتماديات. الـvignette تحسين اختياري غير مطبق. تفاصيل الأداء في `docs/viewport-performance.md`.
+1. `studio_imgui.py` يرسل التأثير وتعديلاته إلى مضيف viewport مستقل عبر `ViewportBridge` ورسائل JSON Lines؛ المحاكاة والرسم يجريان داخل محرك TypeScript في المضيف.
+2. نافذة Dear PyGui لا تشغّل حلقة محاكاة أو drawlist للرسم، وتعرض موضع المحرّك تحت قسم Emitter. عند إغلاق المضيف يظهر خيار إعادة فتحه.
+3. لا تحتوي حزمة Dear PyGui على raster/GL/GLFW أو `particle_core`. تبقى وحدات هذه المسارات في المصدر لأن محرر Tk القديم وبعض أدوات القياس والاختبارات ما زالت تستخدمها. اكتملت بوابات الأداء والتكافؤ في Phase 5؛ تفاصيلها في `docs/viewport-performance.md`.
 
 ## 3) الإصدارات والعقود
 
