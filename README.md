@@ -108,12 +108,12 @@ Both parts share the export schema and named contracts (see [Shared Contracts](#
 ### ⚡ Performance
 - **InstancedMesh batching (3D primitives)** — ~580 draw calls collapse into ~12 buckets, verified **pixel-identical** per particle (matrix, color, alpha), including morph flips and all blend modes.
 - **Lazy buckets & pooled runtime** — empty buckets cost zero draw calls, and shape-aware mesh/material pooling keeps steady state free of per-frame allocations. Automatic fallback to the classic path if instancing is unavailable.
-- **Dual simulation core** — a Python reference plus an optional compiled **C++ core** for faster live preview, checked for numerical parity (99/99 cases) against Python.
-- **Adaptive viewport** — crisp vector drawlist for small particle counts; above ~900 particles the particle layer renders offscreen and uploads as a texture while guides/gizmo stay vector.
+- **Web viewport** — the Dear PyGui editor delegates simulation, 2D/3D rendering, navigation, adaptive quality, and the performance HUD to the bundled Three.js/PixiJS viewport. The editor package does not include its retired drawlist, raster, OpenGL, or C++ simulation paths.
+- **Reference simulation** — the optional Python/C++ core remains available to the Tk editor, developer tools, and parity tests; the packaged Dear PyGui editor runs the shared TypeScript preview engine.
 
 ### 🔍 Previews
-- **In-editor GPU preview** — a minimal offscreen OpenGL 3.3 renderer built on raw `ctypes` (no PyOpenGL or numpy needed).
-- **Browser fast preview** — a self-contained `live_effect.html` (≈1.1 MB, zero network fetches) rendering the same effect live in Three.js (3D) / PixiJS (2D), with 500 ms live-sync. Trail mode renders ribbons in the preview too and hides the particle dots, like the editor viewport.
+- **Integrated web viewport** — a self-contained `live_effect.html` (≈1.1 MB, zero network fetches) runs in a pywebview window beside the Dear PyGui panels. It renders in Three.js (3D) or PixiJS (2D); inspector changes arrive as coalesced patches, and trail mode hides particle dots when ribbons are enabled.
+- **Browser fast preview** — the same self-contained page can still be opened separately and follows the legacy `last_effect.json` polling path.
 - **In-game trails (extension v0.2.0)** — exported trail effects render as ribbons inside GDevelop as well (2D quad strips, 3D billboard strips, pooled and blend-aware), with `hideParticle` honored. No new objects: the existing emitters grow trail support, and trail-less effects render bit-identical to before.
 - **OS-native file dialogs** — Save / Export / Open use the OS file picker, because Dear PyGui's built-in file dialogs return empty results in this editor.
 
@@ -125,7 +125,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 
 - **Shared browser-preview simulation** *(Phase 1)* — the Three.js, PixiJS and Canvas adapters consume one renderer-agnostic TypeScript engine (`lempo-runtime/`) and its reusable typed-array particle frames; they do not each implement their own simulation. Seeded 120-frame regression snapshots check that preview behavior is preserved.
 - **Viewport adapters** *(Phase 2)* — contract-based `ThreeViewport` and `PixiViewport`, switchable through `ViewportController.setMode()`, with adaptive quality, persisted manual quality, and a live stats HUD. The controller owns the preview's animation-frame loop (Pixi's automatic ticker is disabled). Both paths passed a 100-cycle Chromium/WebGL lifecycle check, and Three's instanced and pooled classic fallback paths are exercised.
-- **Python viewport bridge** *(Phase 3, complete; Phase 6 in progress)* — the Dear PyGui editor uses the pywebview viewport exclusively. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page mounts the contract-based Three.js or PixiJS viewport, consumes bridge setEffect/patch/view/transport messages without polling `last_effect.json`, and forwards viewport keyboard input to the editor. Closing the viewport window is detected and the user is offered to reopen it.
+- **Python viewport bridge** *(Phases 3 and 6 complete)* — the Dear PyGui editor uses the pywebview viewport exclusively. Inspector changes are diffed into JSON Pointer patches, coalesced, and sent at up to 30 messages/s; structural changes use a full effect load. The web page mounts the contract-based Three.js or PixiJS viewport, consumes bridge setEffect/patch/view/transport messages without polling `last_effect.json`, and forwards viewport keyboard input to the editor. Closing the viewport window is detected and the user is offered to reopen it.
 - **Renderer versions** — the preview pins Three.js `0.185.1`, matching GDevelop 5.6.284. Browser PixiJS `8.21` is still a different major from GDevelop's `7.4.2`; the compatibility difference is documented in the [migration notes](docs/viewport-migration-notes.md).
 - **Still open** — the GDevelop extension keeps its own simulation, so particle-record parity between the browser preview and the game runtime is not complete yet.
 
@@ -137,7 +137,7 @@ These changes belong to the [viewport migration](docs/viewport-migration-notes.m
 | 3 · Python bridge | ✅ In `main` |
 | 4 · Editor UX parity | ✅ Required parity in `main` (optional vignette omitted) |
 | 5 · Parity & performance gates | ✅ Complete — golden images, record parity, browser lifecycle, and 27 performance measurements pass in CI |
-| 6 · Deprecate legacy paths | 🟡 Web-only DPG package rebuilt; unreachable source helpers remain under review |
+| 6 · Deprecate legacy paths | ✅ Complete in `main`; shared Tk/developer modules remain outside the DPG package |
 | 7 · Move editor panels to web | Optional / out of scope |
 
 ---
@@ -292,7 +292,7 @@ CI runs the parity, behavior, and contract checks on every push (`.github/workfl
 
 **Planned**
 - [x] Performance gates against the Phase 0 baseline, 6× CPU throttle, and software WebGL; low tier is tuned to 200 particles *(viewport migration Phase 5)*
-- [ ] Retire the legacy viewport paths once parity is proven *(Phase 6)*
+- [x] Retire the embedded Dear PyGui drawlist, raster, navigation, and duplicate simulation paths; keep shared Tk/developer code out of the package *(Phase 6)*
 - [ ] Bring the GDevelop extension simulation into explicit particle-record parity with the shared browser-preview engine
 - [ ] Flipbook animation and UV scroll for regular particles (trails already have them), soft particles
 - [ ] Effect node tree with parent/child emitters and sub-emitters

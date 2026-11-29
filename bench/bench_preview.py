@@ -1,16 +1,17 @@
 # -*- coding: utf-8 -*-
 """End-to-end preview-path profiler (Phase 1: measurement only).
 
+Historical microbenchmarks (the DPG viewport was removed in Phase 6).
 Stages per frame at ~2,000 particles:
   1. sim-py   : SimEngine.step_py equilibrium step
   2. sim-cpp  : particle_core.Engine.step equilibrium step
   3. gl       : GLView.render (offscreen GL + readback to PPM bytes)
-  4. dpg      : headless drawlist submission (N draw_circle + clear)
+  4. dpg      : standalone legacy drawlist primitive microbenchmark
   5. tk-photo : legacy Tk PhotoImage.configure from PPM bytes (if available)
 
 Usage:  python bench/bench_preview.py [--n 2000] [--reps 20]
 Stages that need hardware (GL) or a display (Tk) report UNAVAILABLE
-instead of failing. No optimization here — this file only measures.
+instead of failing. This does not measure the current web viewport; use npm run bench:viewport for that.
 """
 import argparse
 import os
@@ -29,9 +30,9 @@ DT = 1.0 / 60.0
 
 def stage_sim(n):
     import particle_studio as PS
-    import studio_imgui as S
+    import viewport_reference as VR
     states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
-    tracks = S.SimEngine._build_tracks(states, "2d")
+    tracks = VR.SimEngine._build_tracks(states, "2d")
     em = PS.default_emitter("2d")
     em["mode"] = "Infinite"
     em["flow"] = 5000.0
@@ -40,7 +41,7 @@ def stage_sim(n):
     out = {}
     try:  # python reference
         random.seed(1)
-        eng = S.SimEngine()
+        eng = VR.SimEngine()
         for _ in range(90):
             eng.step_py(em, "2d", 400, 300, (0, 0, 0), cam, tracks, DT, n)
         ts = []
@@ -139,45 +140,6 @@ def stage_dpg(n, reps):
         return {"dpg-drawlist": ("UNAVAILABLE: " + str(e)[:100], 0.0, 0)}
 
 
-def stage_raster(n, reps):
-    """Phase 3 path: GL small-frame render + PPM->floats + texture upload."""
-    try:
-        import particle_studio as PS
-        import studio_imgui as S
-        import raster_view as RV
-        import dearpygui.dearpygui as dpg
-        dpg.create_context()
-        try:
-            app = S.App()
-            app.states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
-            app.em = PS.default_emitter("2d")
-            app.em["mode"] = "Infinite"
-            app.em["flow"] = 5000.0
-            app.em["maxParticles"] = n
-            eff = app.current_effect()
-            tracks = S.SimEngine._build_tracks(app.states, "2d")
-            for _ in range(90):
-                app.sim.step_cpp(eff, app.em, "2d", tracks, False, DT,
-                                 400, 300, (0, 0, 0), app.cam, 620.0,
-                                 400, 300, 0, 0, 0, n, ("bench", 0))
-            out = app.sim._cpp_out
-            cnt = len(out["x"])
-            RV.frame_2d(app, out, 800, 536)
-            ts = []
-            for _ in range(reps):
-                t0 = time.perf_counter()
-                fr = RV.frame_2d(app, out, 800, 536)
-                tag = RV.ensure_texture(fr[0], fr[1])
-                RV.update_texture(fr[2])
-                ts.append((time.perf_counter() - t0) * 1000.0)
-            return {"raster-2d": (statistics.mean(ts), statistics.pstdev(ts), cnt)}
-        finally:
-            dpg.destroy_context()
-            RV._tex_size = None
-    except Exception as e:  # noqa: BLE001
-        return {"raster-2d": ("UNAVAILABLE: " + str(e)[:100], 0.0, 0)}
-
-
 def stage_tk_photo(png_bytes, reps):
     try:
         import tkinter as tk
@@ -209,7 +171,6 @@ def main():
     stages.update(stage_sim(n))
     stages.update(stage_gl(n, args.reps))
     stages.update(stage_dpg(n, args.reps))
-    stages.update(stage_raster(n, args.reps))
     # legacy Tk handoff measured on a small frame (needs GL bytes first)
     png_small = b""
     try:

@@ -16,7 +16,8 @@ sys.path.insert(0, os.path.join(ROOT, "tests"))
 import bootstrap  # noqa: E402,F401
 import particle_core as core  # noqa: E402
 import particle_studio as PS  # noqa: E402
-import studio_imgui as S  # noqa: E402
+import studio_imgui as S
+import viewport_reference as VR  # noqa: E402
 
 DT = 1 / 60
 STEPS = 60
@@ -34,10 +35,10 @@ emitter.update({"flow": 60, "maxParticles": 300, "reservoir": 50, "mode": "Infin
                 "emissionZone": {"shape": "Point", "radius": 0, "mode": "Surface"},
                 "propagationCone": {"direction": 0, "spread": 0}})
 effect = {"version": "1.2", "type": "2d", "emitter": emitter, "states": states}
-tracks = S.SimEngine._build_tracks(states, "2d")
+tracks = VR.SimEngine._build_tracks(states, "2d")
 camera = {"yaw": 0, "pitch": 0, "zoom": 1, "ox": 0, "oy": 0, "focal": 620}
 
-python_engine = S.SimEngine()
+python_engine = VR.SimEngine()
 python_engine.seed_sim(12345)
 cpp_engine = core.Engine()
 cpp_engine.configure(emitter, tracks, False)

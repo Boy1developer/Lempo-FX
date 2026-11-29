@@ -58,10 +58,7 @@ jobs:
         run: |
           python tests/test_imgui_build.py
           python tests/test_imgui_logic.py
-          python tests/test_imgui_nav.py
           python tests/test_imgui_color.py
-          python tests/test_imgui_mesh.py
-          python tests/test_imgui_morph.py
           python tests/test_imgui_upload.py
           python tests/test_imgui_raster.py
           python tests/test_blend_modes.py

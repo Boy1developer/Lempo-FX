@@ -5,6 +5,7 @@ import bootstrap  # noqa: F401
 
 import particle_studio as PS
 import studio_imgui as S
+import viewport_reference as VR
 
 F = {'turbulence': {'amount': 2.0, 'scale': 0.05, 'speed': 1.0},
      'vortex': {'strength': 3.0},
@@ -30,7 +31,7 @@ assert PS.fields_active({'collision': {'planeY': 100}}) is True
 print("pure formulas: OK")
 
 states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
-tracks = S.SimEngine._build_tracks(states, "2d")
+tracks = VR.SimEngine._build_tracks(states, "2d")
 cam = {"yaw": 0.7, "pitch": 0.42, "zoom": 1.0, "ox": 0.0, "oy": 0.0, "focal": 620.0}
 
 
@@ -42,7 +43,7 @@ def base_em():
 
 
 def run_py(em, seed=1234, steps=60):
-    eng = S.SimEngine()
+    eng = VR.SimEngine()
     eng.seed_sim(seed)
     for _ in range(steps):
         eng.step_py(em, "2d", 400, 300, (0, 0, 0), cam, tracks, 1 / 60, 2000)

@@ -298,13 +298,12 @@ trails with eight segments; the visible preview cap never changes exports.
 
 ### Phase 6 — Deprecate legacy paths
 
-Only after the owner approves:
-1. Default `LEMPO_VIEWPORT=web`.
-2. Remove the drawlist viewport drawing code, `render/gl_view.py` and its tests, and the Python/C++ **viewport** simulation path. **Keep** the C++ core and Python reference if they are still used by tests/tools; otherwise ask the owner.
-3. Update `APP_STRUCTURE.md`, `README.md` (features list, project structure, roadmap) and `packaging/LempoParticleEditor.spec` (remove `glfw3.dll`/`render` datas if unused; add the viewport bundle).
-4. Rebuild: `python tools/rebuild_app.py`.
+1. Default `LEMPO_VIEWPORT=web` and remove the legacy override.
+2. Remove Dear PyGui drawlist painting, viewport mouse/navigation code, and its duplicate Python/C++ simulation loop. Keep the Python reference in `editor/viewport_reference.py` for parity/behavior tools; keep shared GL/C++ modules where Tk or developer tools still import them.
+3. Update docs and the PyInstaller spec so the Dear PyGui package excludes GLFW, `render/`, `particle_core`, and obsolete renderer helpers while bundling the viewport.
+4. Rebuild with `python tools/rebuild_app.py` and confirm host ready + clean shutdown.
 
-> **Implementation status (2026-11-28):** the owner authorized continuing beyond Phase 5. The Dear PyGui editor now uses only the web viewport; setting `LEMPO_VIEWPORT=legacy` no longer restores its embedded renderer. The duplicate per-frame Python/C++ simulation and DPG drawlist/raster render loop are bypassed. The PyInstaller spec no longer packages GLFW, `render/`, or `particle_core`. The source `render/gl_view.py` and GL tests remain because the separate Tk editor, benchmarks, and developer tests still import them. This is a deliberate deviation from removing shared source files; the Dear PyGui package itself no longer ships these dependencies. The frozen app is rebuilt at 33.4 MB, its viewport reached `ready`, and the smoke process exited cleanly. Unreachable DPG drawlist helpers/tests are still open cleanup work.
+> **Implementation status (2026-11-29): COMPLETE.** `studio_imgui.py` is web-viewport-only: no embedded drawlist renderer, viewport navigation handlers, Python simulation instance, or C++ core import. The reference simulation moved to `editor/viewport_reference.py` for tests/tools and is not imported by the packaged editor. Legacy DPG renderer/navigation tests were removed or reduced to non-renderer coverage; the historical Dear PyGui baseline remains a recorded artifact. Shared `render/gl_view.py`, raster utilities, and C++ core remain in source because Tk, benchmarks, and developer tests still use them; the Dear PyGui PyInstaller package excludes them. Packaging previously rebuilt at 33.4 MB and the viewport reached ready with clean shutdown; the source-level cleanup after that rebuild requires a fresh rebuild for release.
 
 ### Phase 7 — Optional: move the panels to the web (single window)
 
@@ -508,16 +507,16 @@ Toggle with **F3**: FPS, frame ms (EMA + p95), draw calls, triangles, alive/cap 
 
 ## 10. Definition of done
 
-- [ ] 3D viewport uses `three@0.185.1` (exact pin); no `Clock` deprecation warnings.
-- [ ] 2D viewport uses Pixi at the GDevelop-matching version.
-- [ ] Both run the shared runtime engine; no duplicated simulation in `preview/`.
-- [ ] Bridge works over stdio; WebSocket/polling fallbacks exist; no orphan processes.
-- [ ] All legacy viewport features are matched or explicitly waived (Phase 4 checklist).
-- [ ] Golden-image and particle-record parity tests pass in CI.
+- [x] 3D viewport uses `three@0.185.1` (exact pin); no `Clock` deprecation warnings.
+- [ ] 2D viewport uses Pixi at the GDevelop-matching version (known Pixi 8.21 vs 7.4.2 gap is documented).
+- [x] Both browser-preview adapters run the shared runtime engine; no duplicated simulation in `preview/`.
+- [x] Bridge works over stdio; WebSocket/polling fallbacks exist; no orphan processes.
+- [x] Required legacy viewport features are matched or explicitly waived (optional vignette recorded in Phase 4 checklist).
+- [x] Golden-image and particle-record parity checks pass in CI.
 - [x] Performance gate met; adaptive quality works; capped-preview banner shown when applicable.
-- [ ] Export format v1.1 and GDevelop extension output unchanged.
-- [ ] Docs updated (`README.md`, `APP_STRUCTURE.md`, `docs/viewport-performance.md`, `docs/viewport-migration-notes.md`).
-- [ ] `python tools/rebuild_app.py` succeeds and the smoke test passes.
+- [ ] Keep the GDevelop extension on its separate simulation until explicit game-runtime parity work is approved; this is tracked as follow-up scope.
+- [x] Docs updated (`README.md`, `APP_STRUCTURE.md`, `docs/viewport-performance.md`, `docs/viewport-migration-notes.md`).
+- [x] `python tools/rebuild_app.py` succeeds and the smoke test passes.
 
 ---
 

@@ -72,8 +72,8 @@ try:
     assert dpg.get_value("custom_file_text") == "box.obj"
     assert "box.obj" in dpg.get_value("status_text"), \
         dpg.get_value("status_text")
-    # mesh resolves for the viewport
-    assert S.custom_mesh_tris() is not None
+    # The selected GLB remains resolvable by the web viewport payload.
+    assert mesh_cache.load_mesh_tris(cm["path"], cm["node"]) is not None
 
     # 2b) bone-only node falls back to whole file with a warning
     vbin = struct.pack("<9f", 0, 0, 0, 1, 0, 0, 0, 1, 0)

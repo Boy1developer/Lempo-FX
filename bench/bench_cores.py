@@ -23,7 +23,7 @@ for _p in (ROOT, os.path.join(ROOT, "editor")):
         sys.path.insert(0, _p)
 
 import particle_studio as PS
-import studio_imgui as S
+import viewport_reference as VR
 
 try:
     import particle_core as CXX
@@ -41,7 +41,7 @@ REPS_CXX = {1000: 200, 10000: 50, 100000: 10}
 
 def make_world(n):
     states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
-    tracks = S.SimEngine._build_tracks(states, "2d")
+    tracks = VR.SimEngine._build_tracks(states, "2d")
     em = PS.default_emitter("2d")
     em["mode"] = "Infinite"
     em["flow"] = float(n) * 60.0  # one frame of flow fills n particles
@@ -52,7 +52,7 @@ def make_world(n):
 
 def bench_py(n):
     em, tracks, cam = make_world(n)
-    eng = S.SimEngine()
+    eng = VR.SimEngine()
     eng.seed_sim(1234)  # instance RNG: comparable streams across runs
     warm = 60 if n <= 10000 else 10
     for _ in range(warm):

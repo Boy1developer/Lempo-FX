@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "editor"))
 import particle_studio as PS
 
-from studio_imgui import SimEngine  # noqa: E402  (needs editor/ on path)
+from viewport_reference import SimEngine  # noqa: E402  (needs editor/ on path)
 
 random.seed(7)
 em = PS.default_emitter("2d")

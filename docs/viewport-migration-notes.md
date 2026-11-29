@@ -1,5 +1,7 @@
 # Viewport migration notes
 
+> The Phase 0 file/line inventory below is a historical snapshot from before Phase 6. The embedded Dear PyGui renderer and its mouse/navigation handlers have since been removed; use `LEMPO_VIEWPORT_MIGRATION_PLAN.md` for the current source layout and status.
+
 ## Phase 0 recon — current viewport and runtime comparison
 
 ### 1. Dear PyGui viewport inventory
@@ -308,7 +310,25 @@ random streams. It compares position and shape across all three, and age between
 Python and TypeScript. Local result: **1,830/1,830 records passed** (positions
 Python/C++ exact; Python/TS within 1e-3; age within 1e-5).
 
-The only remaining Phase 5 item is the benchmark gate under normal rendering,
-6× CPU throttle, and software rendering. Benchmark runs must produce a valid
-report before Phase 5 can be marked complete.
+Phase 5 is complete. The full gate covers normal rendering, 6× CPU throttle, and software rendering; its committed report is `bench/viewport-benchmark.json` and methodology is in `docs/viewport-performance.md`.
 
+
+
+### Phase 6 — retire the embedded Dear PyGui viewport (2026-11-29)
+
+The Dear PyGui application now delegates simulation, rendering, camera navigation,
+and viewport input to the pywebview host. Removed from `editor/studio_imgui.py`:
+
+- Drawlist particle, guide, trail, and custom-mesh painters and the raster-render path.
+- Dear PyGui viewport mouse/navigation handlers, camera projection, FOV/sensitivity controls, and legacy debug overlays.
+- The duplicate Python/C++ simulation instance and its per-frame stepping path.
+
+The Python simulation reference now lives in `editor/viewport_reference.py` for
+parity and behavior tools; the packaged DPG app does not import it. Shared
+`render/gl_view.py`, raster tooling, and the C++ core remain in the source tree
+for Tk, benchmarks, and developer tests, and are excluded from the DPG package.
+Legacy tests that only exercised the removed DPG renderer were removed; shared
+math/GL and current web-viewport acceptance checks remain.
+
+`python tools/rebuild_app.py` built a 33.2 MB executable and confirmed that its
+viewport reached `ready` before the editor and host shut down cleanly.

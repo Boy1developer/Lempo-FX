@@ -20,7 +20,7 @@ a = Analysis(
     datas=[_data('preview'), _data('assets'), _data('presets'), _data('node_modules/three/build/three.module.js', 'node_modules/three/build'), _data('node_modules/pixi.js/dist/pixi.mjs', 'node_modules/pixi.js/dist')],
     hiddenimports=['dearpygui',
                    'particle_studio', 'trail_widgets', 'trail_templates_ui',
-                   'trail_render', 'viewport_host', 'webview'],
+                   'viewport_host', 'webview'],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

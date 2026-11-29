@@ -6,12 +6,12 @@ import dearpygui.dearpygui as dpg
 dpg.create_context()
 try:
     import studio_imgui as S
+    import viewport_reference as VR
 
     S.apply_theme()
     S.build_ui()
     S.APP.sync_all()
     app = S.APP
-    print("HAS_CPP:", S.HAS_CPP_CORE)
 
     # 1) user picks teal via color widget on birth (sel=0)
     app.sel_state = 0
@@ -55,30 +55,10 @@ try:
         dpg.get_value("st_color_hex")
     print("widget==state on every switch: OK")
 
-    # 4) viewport pipeline: tracks + C++ engine young-particle colors
+    # The editor state remains suitable for the web viewport payload.
     S.select_state(0)
-    tracks = S.SimEngine._build_tracks(app.states, app.ptype)
-    print("tracks colors:", [(t["color"], t["opacity"]) for t in tracks])
+    tracks = VR.SimEngine._build_tracks(app.states, app.ptype)
     assert tracks[0]["color"] == "#00ffa4"
-    if S.HAS_CPP_CORE:
-        import particle_core as C
-        eng = C.Engine()
-        eng.set_seed(123)
-        em = app.read_emitter()
-        eng.configure(em, tracks, False)
-        out = None
-        for _ in range(40):
-            out = eng.step(1 / 60.0, 400, 312, 0, 0, 0, 0, 0, 0, 300,
-                           0.7, 0.42, 1.0, 0, 0, 620.0, 400, 312)
-        cols = out["color"]
-        print("n:", len(cols),
-              "min: %06x" % min(cols), "max: %06x" % max(cols))
-        tealish = [c for c in cols
-                   if ((c >> 16) & 255) < 120 and ((c >> 8) & 255) > 150]
-        black = [c for c in cols if c == 0]
-        print("tealish:", len(tealish), "black:", len(black))
-        assert tealish, "NO teal particles after birth=teal!"
-        assert not black, f"BLACK particles present: {len(black)}"
     print("REPRO-OK")
 finally:
     dpg.destroy_context()

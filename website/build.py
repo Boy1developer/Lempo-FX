@@ -1035,13 +1035,10 @@ PAGES.append(dict(
 <h1>Roadmap &amp; FAQ</h1>
 
 <h2>Viewport migration roadmap</h2>
-<p class="lead">The viewport migration is tracked in phases. Phases 0–5 are complete, including
+<p class="lead">The viewport migration is tracked in phases. Phases 0–6 are complete, including
 the bridge, required editor parity, golden images, particle-record comparisons, and performance
 gates across normal rendering, 6× CPU throttle, and SwiftShader. The low quality tier is tuned to
-200 preview particles with a visible cap notice. Phase 6 now runs Dear PyGui with the web viewport
-only and excludes the old DPG raster/GL/C++ paths from its package; the 33.4 MB frozen executable
-loads the viewport and shuts down cleanly. Shared GL source stays for the separate Tk editor and
-developer tools; unreachable drawlist helpers still need cleanup.</p>
+200 preview particles with a visible cap notice. Phase 6 removed the embedded DPG drawlist, navigation, and duplicate simulation paths. The editor package excludes GLFW, render/, and particle_core; shared GL/C++ sources remain for Tk and developer tools. The Python simulation reference now lives outside the DPG app module.</p>
 <p>See the full <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/LEMPO_VIEWPORT_MIGRATION_PLAN.md">Viewport Migration Plan</a>
 and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/main/docs/viewport-migration-notes.md">migration notes</a>.</p>
 
@@ -1051,16 +1048,16 @@ and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/mai
       <td>Viewport/runtime inventory and renderer-version findings documented; Spike A JSON-lines round trip and Spike B frozen-host launch succeeded; baseline measurements are recorded in <code>bench/baseline-viewport.json</code>; preview tests pass on Three.js 0.185.1. The Spike B host is a demonstration, not production viewport integration.</td></tr>
   <tr><td><strong>1 · Single browser-preview engine</strong></td><td><span class="tag new">Complete</span></td>
       <td><code>lempo-runtime</code> now owns the renderer-agnostic browser simulation and trail math. Preview adapters consume reusable typed-array frames. Seeded 120-frame 2D/3D baselines preserve the pre-refactor preview behavior, and the extension artifact stayed unchanged. GDevelop still has a separate simulation; game-runtime parity is not complete.</td></tr>
-  <tr><td><strong>2 · Viewport interface &amp; renderers</strong></td><td><span class="tag new">Implemented</span></td>
+  <tr><td><strong>2 · Viewport interface &amp; renderers</strong></td><td><span class="tag new">Complete</span></td>
       <td>Implemented the viewport contract/controller, persisted adaptive quality, visible StatsHUD, and JSON-lines/WebSocket/polling transports. ThreeViewport uses lazy InstancedMesh buckets with per-particle alpha, a verified pooled classic fallback, model/trail pools, OrbitControls, move-only TransformControls, ViewHelper and guides. PixiViewport uses shape-batched ParticleContainers, pan/zoom, emitter drag, quality caps and pooled dynamic trail meshes. Chromium/WebGL passed 100 controller mode changes (50 per viewport), including HUD lifecycle, active trails, disposal/resource checks, and one warning per unsupported blend fallback. Production editor integration is Phase 3.</td></tr>
   <tr><td><strong>3 · Python bridge</strong></td><td><span class="tag new">Complete</span></td>
-      <td>Connect the editor to a child viewport host over JSON-lines, coalesce incremental edits, handle gizmo events and window lifecycle, and retain the legacy preview path.</td></tr>
+      <td>The editor uses a child pywebview host over JSON-lines, coalesces incremental edits, handles gizmo events and window lifecycle, and keeps standalone browser polling available.</td></tr>
   <tr><td><strong>4 · Editor UX parity</strong></td><td><span class="tag new">Complete</span></td>
       <td>Match the legacy viewport's guides, gizmo, 2D zoom, trails, state colors, shape morph, transport controls and keyboard behavior; document any gaps.</td></tr>
   <tr><td><strong>5 · Parity &amp; performance gates</strong></td><td><span class="tag new">Complete</span></td>
       <td>CI compares 21 seeded WebGL golden images (all shapes, blend modes and renderer fallbacks, trails/fields/morph), checks 1,830 Python/C++/TypeScript records, runs 100 lifecycle switches, and gates 27 performance measurements against the Phase 0 baseline, 6× CPU throttle, and SwiftShader. Low tier uses a 200-particle preview cap; the viewport displays a notice whenever it truncates an effect.</td></tr>
-  <tr><td><strong>6 · Deprecate legacy paths</strong></td><td><span class="tag planned">In progress</span></td>
-      <td>The owner approved continuing after Phase 5. Dear PyGui now uses only the web viewport and does not run its duplicate simulation/drawlist renderer; its package drops GLFW, render/, and particle_core. The 33.4 MB frozen executable loaded the viewport and shut down cleanly. Shared GL source stays for Tk and developer tools; unreachable drawlist helpers remain.</td></tr>
+  <tr><td><strong>6 · Deprecate legacy paths</strong></td><td><span class="tag new">Complete</span></td>
+      <td>Dear PyGui uses the web viewport only; embedded drawlist painting, navigation, and duplicate simulation were removed. Its package excludes GLFW, render/, and particle_core. Shared GL/C++ sources remain for Tk and developer tools, with the Python reference kept in a separate module for parity tests.</td></tr>
   <tr><td><strong>7 · Move editor panels to web</strong></td><td><span class="tag planned">Optional / out of scope</span></td>
       <td>Move inspector and other panels to a web UI only if the owner requests this separate follow-on.</td></tr>
 </table></div>
@@ -1068,8 +1065,7 @@ and the <a href="https://github.com/Boy1developer/Lempo-Particle-Editor/blob/mai
 <div class="note"><strong>Current architecture.</strong> Phase 1 made the browser preview renderers
 share one TypeScript engine; it did not make the GDevelop extension use that engine. Equal
 seeds therefore do not guarantee identical particle records across those runtimes. The
-Dear PyGui viewport remains the production editor viewport until the later bridge and parity
-phases are implemented.</div>
+The Dear PyGui panels use the integrated pywebview host for rendering, simulation, and viewport interaction. The standalone browser preview remains available separately.</div>
 
 <h2>FAQ</h2>
 
@@ -1091,16 +1087,12 @@ phases are implemented.</div>
 
 <div class="card" style="margin-bottom:12px">
   <h3>Why does my effect look different in the browser?</h3>
-  <p>Some differences are expected because the Dear PyGui viewport, browser preview and
-  GDevelop extension use different rendering or simulation paths. The browser preview's
-  renderers do share one simulation engine; Python/C++ parity is separately tested. Report
+  <p>Some differences are expected because the editor web viewport and GDevelop extension use different rendering or simulation paths. The editor viewport and standalone preview share one TypeScript engine; GDevelop still has its own implementation. Report
   reproducible differences that contradict a documented contract.</p></div>
 
 <div class="card" style="margin-bottom:12px">
   <h3>Is the browser preview embedded in the main editor viewport?</h3>
-  <p>No. The production viewport uses Dear PyGui drawlist/OpenGL rendering. Spike B's
-  <code>--viewport-host</code> demonstrates a migration option but is not an integrated
-  production viewport.</p></div>
+  <p>No. The production editor viewport runs in a separate pywebview window beside the Dear PyGui panels. The standalone browser preview can also be opened separately.</p></div>
 
 <div class="card" style="margin-bottom:12px">
   <h3>Can I use effects in a non-GDevelop game?</h3>

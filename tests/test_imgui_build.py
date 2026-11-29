@@ -15,9 +15,9 @@ try:
     S.APP.sync_all()
     S.select_state(1)
     S.apply_template("Fire")
-    # one Shirtless frame of viewport math (no draw): projection sanity
-    x, y, sc, d = S.APP.proj(10, 20, 30, 400, 312)
-    assert abs(x - 400) > 0 and sc > 0
+    # The Dear PyGui editor delegates its viewport to the web host.
+    assert S.VIEWPORT_MODE == "web"
+    assert not hasattr(S.APP, "sim")
     # per-emitter blend dropdown round-trips into the effect + export
     import particle_studio as PS
     assert dpg.get_item_configuration("em_blend")["items"] == PS.BLEND_MODES

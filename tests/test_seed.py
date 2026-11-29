@@ -4,9 +4,10 @@ import bootstrap  # noqa: F401
 
 import particle_studio as PS
 import studio_imgui as S
+import viewport_reference as VR
 
 states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
-tracks = S.SimEngine._build_tracks(states, "2d")
+tracks = VR.SimEngine._build_tracks(states, "2d")
 em = PS.default_emitter("2d")
 em["mode"] = "Infinite"
 em["flow"] = 500.0
@@ -14,7 +15,7 @@ cam = {"yaw": 0.7, "pitch": 0.42, "zoom": 1.0, "ox": 0.0, "oy": 0.0, "focal": 62
 
 
 def run_py(seed, steps=60):
-    eng = S.SimEngine()
+    eng = VR.SimEngine()
     eng.seed_sim(seed)
     for _ in range(steps):
         eng.step_py(em, "2d", 400, 300, (0, 0, 0), cam, tracks, 1 / 60, 2000)

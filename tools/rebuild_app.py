@@ -53,6 +53,10 @@ def main():
     if exe_running():
         sys.exit("ABORT: LempoParticleEditor.exe is running - close it and rerun.")
     # 3) build from spec (icon + datas + hiddenimports baked in)
+    # PyInstaller expects the spec-specific work directory to exist when it
+    # creates base_library.zip, including after our previous cleanup pass.
+    os.makedirs(os.path.join(ROOT, "build", "LempoParticleEditor"),
+                exist_ok=True)
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", SPEC])
     if not os.path.isfile(EXE):
         sys.exit("ABORT: exe missing after build.")

@@ -1,13 +1,11 @@
 # -*- coding: utf-8 -*-
 """
 Lempo Particle Editor — Dear ImGui edition (via Dear PyGui).
-Same v1.0 effect format as particle_studio.py (Tk edition): 2D/3D editors,
-sim core (pure-Python + optional C++ particle_core), undo/redo, JSON export,
-live browser preview server.
+Edits effects with undo/redo and JSON export while the web viewport owns
+particle simulation, rendering, and navigation.
 
-Logic reused from particle_studio (defaults / validation / templates /
-sim math); only the UI layer is ImGui: sidebar form, drawlist viewport
-(replaces tkinter Canvas), file/color dialogs, modal chooser.
+Logic reused from particle_studio (defaults / validation / templates); the
+UI layer is ImGui: sidebar form, viewport host controls, dialogs, and chooser.
 
 Run: python editor/studio_imgui.py
 """
@@ -16,7 +14,6 @@ import json
 import math
 import os
 import queue
-import random
 import sys
 import threading
 import time
@@ -36,15 +33,6 @@ import dearpygui.dearpygui as dpg
 
 import particle_studio as PS
 import mesh_cache
-
-RV = None  # The Dear PyGui app now renders exclusively in the web viewport.
-
-try:
-    import particle_core as _CPP_MOD
-    HAS_CPP_CORE = True
-except Exception:
-    _CPP_MOD = None
-    HAS_CPP_CORE = False
 
 BUILD_ID = getattr(PS, "BUILD_ID", "b-imgui") + "-imgui"
 APP_VERSION = getattr(PS, "APP_VERSION", "?")
@@ -95,474 +83,6 @@ def _safe_action(fn):
     return wrapper
 
 # ================= framework-free simulation =================
-class SimEngine:
-    """Particle sim ported from StudioApp (no Tkinter): pure-Python tracks
-    morph + optional C++ core. Particle layout identical to the Tk edition:
-    [x,y,vx,vy,age,c0,c1,s0,s1,life,z,vz,shape,tracks,dx,dy,dz,gx,gy,gz,
-     sizeRatio,speedRatio]."""
-
-    TK_MAX_DOTS = 800
-
-    def __init__(self):
-        self.parts = []
-        self.accum = 0.0
-        self.bursted = False
-        self.last_t = time.time()
-        self._cpp_eng = None
-        self._cpp_key = None
-        self._cpp_out = None
-        self._last_sim_mode = None
-        self._rand = random.Random()
-        self._seed = 0
-        self.trail_hist = {}
-        self.emitter_trail = []
-        self._trail_t = 0.0
-
-    def seed_sim(self, seed):
-        """Deterministic seed (0 = legacy unseeded behavior).
-
-        Nonzero seeds make every spawn draw from a fresh private stream, so
-        reloading the same effect replays identically in this renderer.
-        """
-        self._seed = int(seed or 0)
-        if self._seed:
-            self._rand.seed(self._seed)
-        else:
-            self._rand.seed()
-
-    def reset(self):
-        self.parts = []
-        self.accum = 0.0
-        self.bursted = False
-        self.last_t = time.time()
-        if self._cpp_eng is not None:
-            try:
-                self._cpp_eng.reset()
-            except Exception:
-                pass
-        self._cpp_key = None
-        self._cpp_out = None
-        self._last_sim_mode = None
-        self.trail_hist = {}
-        self.emitter_trail = []
-        self._trail_t = 0.0
-
-    # ---- trails history (Python reference; ring-capped per source) ----
-    TRAIL_JUMP = 150.0  # teleport cut: C++ index reuse looks like a jump
-
-    @staticmethod
-    def _trail_cfg(em):
-        t = (em.get("trails") or {}) if isinstance(em, dict) else {}
-        if not PS.trails_active(t):
-            return None
-        return t
-
-    def _trail_push(self, key, x, y, z, now, cfg):
-        """Push a trail point: Godot-style distance mode or legacy time.
-
-        distance: fixed section count (maxPoints) spaced sectionLength
-        apart in world units — constant trail length at any speed, no
-        time expiry (the trail dies with its particle). sectionLength 0
-        pushes every update (Trail2D-tick style FIFO).
-        time: legacy lifetime/minTime gates (old files unchanged).
-        """
-        try:
-            maxp = max(2, int(cfg.get("maxPoints", 32) or 32))
-            life = max(0.05, float(cfg.get("lifetime", 1.0) or 0))
-            md = max(0.0, float(cfg.get("minDist", 4.0) or 0))
-            mt = max(0.0, float(cfg.get("minTime", 0.016) or 0))
-            jit = max(0.0, min(1.0, float(cfg.get("lifetimeJitter",
-                                                 0.0) or 0.0)))
-            dist = str(cfg.get("emitMode", "time")) == "distance"
-            seclen = max(0.0, float(cfg.get("sectionLength", 8.0) or 0.0))
-        except (ValueError, TypeError):
-            return
-        if jit > 0.0 and key != "emitter":
-            # deterministic per-trail scatter in [1-jit, 1] (0 = off)
-            frac = (sum(map(ord, str(key))) % 1000) / 1000.0
-            life = max(0.05, life * (1.0 - jit * frac))
-        hist = self.trail_hist.get(key)
-        if hist is None:
-            hist = self.trail_hist[key] = []
-        if dist and seclen > 0.0:
-            # Godot sections: walk the anchor forward in exact seclen
-            # steps (interpolated), so spacing never depends on speed or
-            # frame rate. Bounded: at most 2*maxp pushes per update.
-            if not hist:
-                hist.append((x, y, z, now))
-                return
-            ax, ay, az, _lt = hist[-1]
-            dx, dy, dz = x - ax, y - ay, z - az
-            d2 = dx * dx + dy * dy + dz * dz
-            if d2 > self.TRAIL_JUMP * self.TRAIL_JUMP:
-                hist.clear()
-                hist.append((x, y, z, now))
-                return
-            d = math.sqrt(d2)
-            if d <= 0.0:
-                return
-            ux, uy, uz = dx / d, dy / d, dz / d
-            n = min(int(d // seclen), maxp * 2)
-            for _i in range(n):
-                ax += ux * seclen
-                ay += uy * seclen
-                az += uz * seclen
-                hist.append((ax, ay, az, now))
-                while len(hist) > maxp:
-                    hist.pop(0)
-            return
-        if hist:
-            lx, ly, lz, lt = hist[-1]
-            dx, dy, dz = x - lx, y - ly, z - lz
-            d2 = dx * dx + dy * dy + dz * dz
-            if d2 > self.TRAIL_JUMP * self.TRAIL_JUMP:
-                hist.clear()
-            elif dist:
-                # sectionLength 0: every update (Trail2D-tick FIFO)
-                pass
-            else:
-                if mt > 0.0 and (now - lt) < mt:
-                    return
-                if md > 0.0 and d2 < md * md:
-                    return
-        hist.append((x, y, z, now))
-        while len(hist) > maxp:
-            hist.pop(0)
-        if not dist:
-            while len(hist) > 1 and (now - hist[0][3]) > life:
-                hist.pop(0)
-
-    def update_trails(self, em, items, ex, ey, ez, dt):
-        """Shared trail update for both sim paths.
-
-        items: [(key, x, y, z)] in one consistent space (sim/screen for
-        2D, world for 3D). Python path keys by id(p), C++ path by index.
-        """
-        tcfg = self._trail_cfg(em)
-        if tcfg is None:
-            if self.trail_hist:
-                self.trail_hist = {}
-            return
-        self._trail_t += dt
-        now = self._trail_t
-        if str(tcfg.get("source", "particles")) == "emitter":
-            self._trail_push("emitter", ex, ey, ez, now, tcfg)
-            self.trail_hist = {"emitter": self.trail_hist.get("emitter", [])}
-            return
-        alive = set()
-        for key, x, y, z in items:
-            alive.add(key)
-            self._trail_push(key, x, y, z, now, tcfg)
-        for k in list(self.trail_hist.keys()):
-            if k != "emitter" and k not in alive:
-                del self.trail_hist[k]
-
-    # ---- keyframe tracks (identical semantics to particle_studio) ----
-    @staticmethod
-    def _ease_fn(t, name):
-        t = max(0.0, min(1.0, t))
-        if name == "ease-in":
-            return t * t
-        if name == "ease-out":
-            return t * (2 - t)
-        if name == "ease-in-out":
-            return 2 * t * t if t < 0.5 else -1 + (4 - 2 * t) * t
-        return t
-
-    @staticmethod
-    def _build_tracks(states, ptype):
-        tracks = []
-        prev_shape = None
-        ok_shapes = PS.SHAPES_3D if ptype == "3d" else PS.SHAPES_2D
-        fallback = "sphere" if ptype == "3d" else "circle"
-        for s in states:
-            ap = s.get("appearance", {})
-            mv = s.get("movement", {})
-            shp = str(s.get("shape", "") or "").lower() or prev_shape
-            shp = shp if shp in ok_shapes else fallback
-            prev_shape = shp or fallback
-            tracks.append({
-                "dur": max(1e-6, float(s.get("duration", 0.5) or 0.5)),
-                "shape": prev_shape,
-                "size": float(ap.get("size", 8) or 0),
-                "sizeMax": float(ap.get("sizeMax", ap.get("size", 8)) or 0),
-                "color": ap.get("color", "#ffffff") or "#ffffff",
-                "opacity": float(ap.get("opacity", 255)
-                                 if ap.get("opacity") is not None else 255),
-                "minSpd": float(mv.get("minSpeed", 0) or 0),
-                "maxSpd": float(mv.get("maxSpeed", mv.get("minSpeed", 0)) or 0),
-                "easing": s.get("easing", "linear") or "linear",
-            })
-        return tracks
-
-    @classmethod
-    def _locate(cls, tracks, age):
-        segs = max(1, len(tracks) - 1)
-        total = sum(tracks[k]["dur"] for k in range(segs))
-        t = max(0.0, min(age, total)) if total > 0 else 0.0
-        acc = 0.0
-        for k in range(segs):
-            d = tracks[k]["dur"]
-            if t < acc + d or k == segs - 1:
-                raw = 0.0 if d <= 0 else max(0.0, min(1.0, (t - acc) / d))
-                return k, cls._ease_fn(raw, tracks[k]["easing"]), raw
-            acc += d
-        return segs - 1, 1.0, 1.0
-
-    # Shape cross-fade window around the mid-segment flip point. Inside
-    # (0.25, 0.75) of raw segment time the next keyframe's shape fades in
-    # while the current one fades out (mirrors the C++ core, which reports
-    # the same window per particle as (bseg, bt)).
-    BLEND_LO = 0.25
-    BLEND_HI = 0.75
-
-    @staticmethod
-    def blend_window(tracks, age):
-        """(seg, t) morph companion, or (-1, 0.0) outside the window."""
-        if len(tracks) < 2:
-            return -1, 0.0
-        k, _e, raw = SimEngine._locate(tracks, age)
-        if SimEngine.BLEND_LO < raw < SimEngine.BLEND_HI:
-            return k, ((raw - SimEngine.BLEND_LO)
-                       / (SimEngine.BLEND_HI - SimEngine.BLEND_LO))
-        return -1, 0.0
-
-    @staticmethod
-    def _lerp_color(c0, c1, t):
-        a, b = hex_to_rgb(c0), hex_to_rgb(c1)
-        return "#%02x%02x%02x" % (round(a[0] + (b[0] - a[0]) * t),
-                                  round(a[1] + (b[1] - a[1]) * t),
-                                  round(a[2] + (b[2] - a[2]) * t))
-
-    @classmethod
-    def sample_tracks(cls, tracks, age, sizeRatio, speedRatio):
-        k, e, raw = cls._locate(tracks, age)
-        a, b = tracks[k], tracks[min(k + 1, len(tracks) - 1)]
-        smin = a["size"] + (b["size"] - a["size"]) * e
-        smax = a["sizeMax"] + (b["sizeMax"] - a["sizeMax"]) * e
-        mn = a["minSpd"] + (b["minSpd"] - a["minSpd"]) * e
-        mx = a["maxSpd"] + (b["maxSpd"] - a["maxSpd"]) * e
-        return {
-            "size": smin + (smax - smin) * sizeRatio,
-            "color": cls._lerp_color(a["color"], b["color"], e),
-            "opacity": a["opacity"] + (b["opacity"] - a["opacity"]) * e,
-            "speed": mn + (mx - mn) * speedRatio,
-            "shape": b["shape"] if raw >= 0.5 else a["shape"],
-        }
-
-    @staticmethod
-    def _cone_dir3(rand, bx, by, bz, spread_deg):
-        n = math.sqrt(bx * bx + by * by + bz * bz) or 1.0
-        bx, by, bz = bx / n, by / n, bz / n
-        ux, uy, uz = (0.0, 1.0, 0.0) if abs(by) < 0.95 else (1.0, 0.0, 0.0)
-        cx1, cy1, cz1 = (by * uz - bz * uy, bz * ux - bx * uz, bx * uy - by * ux)
-        n1 = math.sqrt(cx1 * cx1 + cy1 * cy1 + cz1 * cz1) or 1.0
-        ux, uy, uz = cx1 / n1, cy1 / n1, cz1 / n1
-        vx, vy, vz = by * uz - bz * uy, bz * ux - bx * uz, bx * uy - by * ux
-        a = rand.random() * math.pi * 2
-        r = math.tan(math.radians(spread_deg / 2)) * math.sqrt(rand.random())
-        dx = bx + (ux * math.cos(a) + vx * math.sin(a)) * r
-        dy = by + (uy * math.cos(a) + vy * math.sin(a)) * r
-        dz = bz + (uz * math.cos(a) + vz * math.sin(a)) * r
-        n2 = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
-        return (dx / n2, dy / n2, dz / n2)
-
-    def spawn(self, em, ptype, cx, cy, emitter_pos, tracks):
-        cone = em.get("propagationCone", {})
-        zone = em.get("emissionZone", {})
-        is3d = "directionZ" in cone
-        spread = cone.get("spread", 90)
-        jitter = 0.9 + self._rand.random() * 0.2
-        for tr in tracks:
-            tr["dur"] *= jitter
-        life = max(0.1, sum(tr["dur"] for tr in tracks[:-1]))
-        sizeRatio, speedRatio = self._rand.random(), self._rand.random()
-        head = self.sample_tracks(tracks, 0.0, sizeRatio, speedRatio)
-        spd0 = head["speed"]
-        if is3d:
-            zshape = str(zone.get("shape", "sphere"))
-            rot3 = math.radians(zone.get("rotationZ", zone.get("rotation", 0)) or 0)
-            cr3, sr3 = math.cos(rot3), math.sin(rot3)
-            if zshape == "sphere":
-                th = self._rand.random() * math.pi * 2
-                ph = math.acos(2 * self._rand.random() - 1)
-                rr = (zone.get("radius", 10) or 10) * (self._rand.random() ** (1 / 3))
-                sx = rr * math.sin(ph) * math.cos(th)
-                sy = rr * math.cos(ph)
-                sz = rr * math.sin(ph) * math.sin(th)
-            elif zshape == "box":
-                sx = (self._rand.random() - 0.5) * (zone.get("width", 100) or 100)
-                sy = (self._rand.random() - 0.5) * (zone.get("height", 60) or 60)
-                sz = (self._rand.random() - 0.5) * (zone.get("depth", 60) or 60)
-                sx, sy = sx * cr3 - sy * sr3, sx * sr3 + sy * cr3
-            elif zshape == "line":
-                sx = (self._rand.random() - 0.5) * (zone.get("length", 100) or 100)
-                sy, sz = 0.0, 0.0
-                sx, sy = sx * cr3 - sy * sr3, sx * sr3 + sy * cr3
-            else:
-                sx, sy, sz = 0.0, 0.0, 0.0
-            az = math.radians(cone.get("directionZ", 0))
-            el = math.radians(cone.get("directionY", 0))
-            base = (math.cos(el) * math.cos(az), math.sin(el),
-                    math.cos(el) * math.sin(az))
-            dx, dy, dz = self._cone_dir3(self._rand, base[0], base[1], base[2], spread)
-            ex, ey, ez = emitter_pos
-            if em.get("reverse"):
-                dist = spd0 * life
-                return [ex + sx + dx * dist, ey + sy + dy * dist,
-                        -dx * spd0, -dy * spd0, 0.0, "", "", 0, 0, life,
-                        ez + sz + dz * dist, -dz * spd0, head["shape"],
-                        tracks, -dx, -dy, -dz, 0.0, 0.0, 0.0,
-                        sizeRatio, speedRatio]
-            return [ex + sx, ey + sy, dx * spd0, dy * spd0, 0.0, "", "", 0, 0,
-                    life, ez + sz, dz * spd0, head["shape"],
-                    tracks, dx, dy, dz, 0.0, 0.0, 0.0, sizeRatio, speedRatio]
-        ang = math.radians(cone.get("direction", 0) +
-                           self._rand.uniform(-spread / 2, spread / 2))
-        zshape = str(zone.get("shape", "Circle")).lower()
-        rot = math.radians(zone.get("rotation", 0) or 0)
-        zmode = str(zone.get("mode", "Surface")).lower()
-        lx, ly = 0.0, 0.0
-        if zshape == "circle":
-            rr = zone.get("radius", 50) or 50
-            a = self._rand.random() * math.pi * 2
-            if zmode == "edge":
-                lx, ly = math.cos(a) * rr, math.sin(a) * rr
-            else:
-                r = math.sqrt(self._rand.random()) * rr
-                lx, ly = math.cos(a) * r, math.sin(a) * r
-        elif zshape == "rectangle":
-            w, h = (zone.get("width", 100) or 100), (zone.get("height", 60) or 60)
-            if zmode == "edge":
-                per = 2 * (w + h)
-                d = self._rand.random() * per
-                if d < w:
-                    lx, ly = d - w / 2, -h / 2
-                elif d < w + h:
-                    lx, ly = w / 2, (d - w) - h / 2
-                elif d < 2 * w + h:
-                    lx, ly = w / 2 - (d - w - h), h / 2
-                else:
-                    lx, ly = -w / 2, h / 2 - (d - 2 * w - h)
-            else:
-                lx, ly = (self._rand.random() - 0.5) * w, (self._rand.random() - 0.5) * h
-        elif zshape == "line":
-            lx = (self._rand.random() - 0.5) * (zone.get("length", 100) or 100)
-        ox = lx * math.cos(rot) - ly * math.sin(rot)
-        oy = lx * math.sin(rot) + ly * math.cos(rot)
-        dx, dy = math.cos(ang), math.sin(ang)
-        if em.get("reverse"):
-            dist = spd0 * life
-            return [cx + ox + dx * dist, cy + oy + dy * dist,
-                    -dx * spd0, -dy * spd0, 0.0, "", "", 0, 0, life,
-                    0.0, 0.0, head["shape"],
-                    tracks, -dx, -dy, 0.0, 0.0, 0.0, 0.0,
-                    sizeRatio, speedRatio]
-        return [cx + ox, cy + oy, dx * spd0, dy * spd0, 0.0, "", "", 0, 0,
-                life, 0.0, 0.0, head["shape"],
-                tracks, dx, dy, 0.0, 0.0, 0.0, 0.0, sizeRatio, speedRatio]
-
-    def step_py(self, em, ptype, cx, cy, emitter_pos, cam, tracks, dt, maxp):
-        g = em.get("gravity", {})
-        gx = g.get("y", 0) * dt * 0.4
-        gy = g.get("x", 0) * dt * 0.4
-        gz = g.get("z", 0) * dt * 0.4
-        fld = em.get("fields")
-        fld_on = PS.fields_active(fld)
-        flat = (ptype != "3d")
-        ex, ey, ez = emitter_pos
-        col = (fld.get("collision") or {}) if isinstance(fld, dict) else {}
-        try:
-            planeY = col.get("planeY")
-            planeY = float(planeY) if planeY is not None else None
-        except (ValueError, TypeError):
-            planeY = None
-        bounce = float(col.get("bounce", 0.5) or 0.0)
-        friction = float(col.get("friction", 0.1) or 0.0)
-        plane_on = planeY is not None
-        mode = em.get("mode", "Infinite")
-        if mode != self._last_sim_mode:
-            self._last_sim_mode = mode
-            self.parts = []
-            self.accum = 0.0
-            self.bursted = False
-        if mode == "Burst":
-            if not self.bursted:
-                for _ in range(min(maxp, 150)):
-                    self.parts.append(
-                        self.spawn(em, ptype, cx, cy, emitter_pos,
-                                   copy.deepcopy(tracks)))
-                self.bursted = True
-        else:
-            flow = float(em.get("flow", 40) or 40)
-            self.accum += flow * dt
-            while self.accum >= 1 and len(self.parts) < maxp:
-                self.accum -= 1
-                self.parts.append(
-                    self.spawn(em, ptype, cx, cy, emitter_pos,
-                               copy.deepcopy(tracks)))
-        for p in self.parts:
-            p[17] += gx
-            p[18] += gy
-            p[19] += gz
-            if fld_on:
-                ax, ay, az = PS.field_accel(p[0], p[1], p[10], p[4], fld,
-                                            ex, ey, ez, flat)
-                p[17] += ax * dt
-                p[18] += ay * dt
-                p[19] += az * dt
-            smp = self.sample_tracks(p[13], p[4], p[20], p[21])
-            p[2] = p[14] * smp["speed"] + p[17]
-            p[3] = p[15] * smp["speed"] + p[18]
-            p[11] = p[16] * smp["speed"] + p[19]
-            p[0] += p[2] * dt
-            p[1] += p[3] * dt
-            p[10] += p[11] * dt
-            p[4] += dt
-            if plane_on and p[1] < planeY:
-                # bounce via the gravity accumulator (velocities are rebuilt
-                # from dir*speed each frame, so impulses must persist there)
-                p[1] = planeY
-                p[17] += p[2] * -friction
-                p[18] += -p[3] * (1.0 + bounce)
-                p[19] += p[11] * -friction
-        if len(self.parts) > maxp or (self.parts and self.parts[0][4] >= self.parts[0][9]):
-            self.parts = [p for p in self.parts if p[4] < p[9]][-maxp:]
-        # 2D callers pass the WORLD emitter as (cx, cy); 3D uses emitter_pos
-        eex, eey, eez = (cx, cy, 0.0) if flat else (ex, ey, ez)
-        self.update_trails(em, [(id(p), p[0], p[1], p[10])
-                                for p in self.parts], eex, eey, eez, dt)
-        return len(self.parts)
-
-    def step_cpp(self, eff, em, ptype, tracks, is3d, dt, scx, scy,
-                 emitter_pos, cam, focal, cx, cy, gx, gy, gz, maxp, cache_key):
-        """Advance the optional C++ core. Returns count or raises (caller
-        falls back to pure-Python)."""
-        if self._cpp_eng is None:
-            self._cpp_eng = _CPP_MOD.Engine()
-            self._cpp_eng.set_seed(random.randrange(1 << 30))
-            self._cpp_key = None
-        if cache_key != self._cpp_key:
-            self._cpp_eng.configure(eff["emitter"], tracks, is3d)
-            self._cpp_key = cache_key
-        ex, ey, ez = emitter_pos
-        out = self._cpp_eng.step(dt, scx, scy, ex, ey, ez, gx, gy, gz, maxp,
-                                 cam["yaw"], cam["pitch"], cam["zoom"],
-                                 cam["ox"], cam["oy"], focal, cx, cy)
-        self._cpp_out = out
-        try:
-            n = len(out["x"])
-            if is3d:
-                items = [((0, i), out["wx"][i], out["wy"][i], out["z"][i])
-                         for i in range(n)]
-                self.update_trails(em, items, ex, ey, ez, dt)
-            else:
-                items = [((0, i), out["x"][i], out["y"][i], 0.0)
-                         for i in range(n)]
-                self.update_trails(em, items, scx, scy, 0.0, dt)
-        except Exception:
-            pass
-        return len(out["x"])
 
 # ================= application state =================
 class App:
@@ -575,15 +95,10 @@ class App:
         self.states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
         self.sel_state = 0
         self.em = PS.default_emitter("2d")
-        self.cam = {"yaw": 0.7, "pitch": 0.42, "zoom": 1.0,
-                    "ox": 0.0, "oy": 0.0, "focal": 620.0}
         self.emitter_pos = [0.0, 0.0, 0.0]
         self.emitter2d = [0.0, 0.0]
-        self.fov = 60.0
-        self.sens = 1.0
         self.glow = True
         self.colormode = "gradient"  # or "selected"
-        self.sim = SimEngine()
         self._history = []
         self._hidx = -1
         self._restoring = False
@@ -609,10 +124,6 @@ class App:
         self._viewport_patch_last_sent = 0.0
         self._viewport_models_data = None
         self._sim_paused = False
-        self._viewport_held_keys = set()
-        self._fps = 60
-        self._n_show = 0
-        self._cpp_active = False
         self._gizmo = None
         self._drag = None
         self._wheel = 0
@@ -622,24 +133,10 @@ class App:
         self._tpl_t = 0.0
         self.trail_collapsed = {}
         self.trail_lut = None
-        self.trail_dbg = {"points": False, "bounds": False}
-        self._trail_stats_t = 0.0
         self._sim_ms = 0.0
         self._render_ms = 0.0
-        self._trail_draws = 0
 
     # ---------- projection / camera (same math as Tk edition) ----------
-    def proj(self, x, y, z, cx, cy):
-        syaw, cyaw = math.sin(self.cam["yaw"]), math.cos(self.cam["yaw"])
-        spit, cpit = math.sin(self.cam["pitch"]), math.cos(self.cam["pitch"])
-        x1 = x * cyaw + z * syaw
-        z1 = -x * syaw + z * cyaw
-        y2 = y * cpit - z1 * spit
-        z2 = y * spit + z1 * cpit
-        f = self.cam.get("focal", 620.0)
-        scale = self.cam["zoom"] * f / (f + z2)
-        return (cx + self.cam["ox"] + x1 * scale,
-                cy + self.cam["oy"] - y2 * scale, scale, z2)
 
     # ---------- effect assembly (mirrors StudioApp.current_effect) ----------
     @staticmethod
@@ -811,10 +308,8 @@ class App:
                 "emitter": copy.deepcopy(self.em),
                 "states": copy.deepcopy(self.states),
                 "sel": self.sel_state,
-                "cam": {k: self.cam[k] for k in ("yaw", "pitch", "zoom", "ox", "oy")},
                 "emitter_pos": list(self.emitter_pos),
-                "emitter2d": list(self.emitter2d),
-                "fov": self.fov}
+                "emitter2d": list(self.emitter2d)}
 
     def history_commit(self):
         if self._restoring:
@@ -842,12 +337,9 @@ class App:
             self.em = copy.deepcopy(snap["emitter"])
             self.states = copy.deepcopy(snap["states"])
             self.sel_state = max(0, min(snap.get("sel", 0), len(self.states) - 1))
-            self.cam.update(snap.get("cam", {}))
             self.emitter_pos = list(snap.get("emitter_pos", (0.0, 0.0, 0.0)))
             self.emitter2d = list(snap.get("emitter2d", (0.0, 0.0)))
-            self.fov = snap.get("fov", 60.0)
             self.sync_state_form()
-            self.sim.reset()
         finally:
             self._restoring = False
 
@@ -880,1037 +372,7 @@ class App:
             pass
 
 
-# ================= viewport (drawlist replaces tkinter Canvas) =================
-def _c(col, a=255):
-    r, g, b = hex_to_rgb(col)
-    return [r, g, b, a]
-
-
-def _poly_points(shape, x, y, r):
-    kind, pay = PS.StudioApp._poly_2d(shape, x, y, r)
-    if kind == "rect":
-        x0, y0, x1, y1 = pay
-        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
-    if kind == "poly":
-        return [(pay[i], pay[i + 1]) for i in range(0, len(pay), 2)]
-    if kind == "line":
-        return None
-    x0, y0, x1, y1 = pay
-    return ("oval", (x0, y0, x1, y1))
-
-
-def draw_shape_2d(dl, x, y, r, shape, col, glow_col=None, thick=1):
-    pts = _poly_points(shape, x, y, r)
-    if glow_col is not None:
-        hr = r * 2.2
-        dpg.draw_circle([x, y], hr, color=[0, 0, 0, 0], fill=glow_col,
-                        parent=dl, segments=20)
-    if pts is None:  # line
-        dpg.draw_line([x - r * 1.6, y], [x + r * 1.6, y], color=col,
-                      thickness=max(2, int(r * 0.5)), parent=dl)
-    elif isinstance(pts, tuple):  # oval / hollow
-        kind, (x0, y0, x1, y1) = pts
-        cx, cy, rr = (x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2
-        if shape == "custom":
-            dpg.draw_circle([cx, cy], rr, color=col, thickness=2, parent=dl,
-                            segments=24)
-        else:
-            dpg.draw_circle([cx, cy], rr, color=[0, 0, 0, 0], fill=col,
-                            parent=dl, segments=24)
-    else:
-        dpg.draw_polygon(pts, color=[0, 0, 0, 0], fill=col, parent=dl)
-
-
-def draw_shape_3d(dl, sx, sy, r, shape, col):
-    dark = list(hex_to_rgb(PS.StudioApp._lerp_color(
-        "#%02x%02x%02x" % tuple(col[:3]), "#000000", 0.35))) + [255]
-    if shape == "cube":
-        h = r * 0.9
-        o = h * 0.45
-        dpg.draw_polygon([[sx - h + o, sy - h - o], [sx + h + o, sy - h - o],
-                          [sx + h, sy - h], [sx - h, sy - h]],
-                         color=[0, 0, 0, 0], fill=dark, parent=dl)
-        dpg.draw_rectangle([sx - h, sy - h], [sx + h, sy + h],
-                           color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape == "pyramid":
-        dpg.draw_polygon([[sx - r, sy + r * 0.7], [sx + r, sy + r * 0.7],
-                          [sx + r * 0.5, sy + r * 0.2],
-                          [sx - r * 0.5, sy + r * 0.2]],
-                         color=[0, 0, 0, 0], fill=dark, parent=dl)
-        dpg.draw_polygon([[sx, sy - r], [sx + r, sy + r * 0.7],
-                          [sx - r, sy + r * 0.7]],
-                         color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape == "torus":
-        dpg.draw_circle([sx, sy], r, color=[0, 0, 0, 0], fill=col, parent=dl,
-                        segments=24)
-        dpg.draw_circle([sx, sy], r * 0.45, color=[0, 0, 0, 0],
-                        fill=[20, 21, 28, 255], parent=dl, segments=20)
-    elif shape == "diamond":
-        dpg.draw_polygon([[sx, sy - r], [sx + r * 0.7, sy], [sx, sy + r],
-                          [sx - r * 0.7, sy]],
-                         color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape in ("square", "billboard"):
-        dpg.draw_rectangle([sx - r, sy - r], [sx + r, sy + r],
-                           color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape == "triangle":
-        dpg.draw_polygon([[sx, sy - r], [sx + r, sy + r * 0.8],
-                          [sx - r, sy + r * 0.8]],
-                         color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape == "star":
-        _, pay = PS.StudioApp._poly_2d("star", sx, sy, r)
-        pts = [(pay[i], pay[i + 1]) for i in range(0, len(pay), 2)]
-        dpg.draw_polygon(pts, color=[0, 0, 0, 0], fill=col, parent=dl)
-    elif shape == "line":
-        dpg.draw_line([sx - r * 1.6, sy], [sx + r * 1.6, sy], color=col,
-                      thickness=max(2, int(r * 0.5)), parent=dl)
-    elif shape == "custom":
-        dpg.draw_rectangle([sx - r, sy - r], [sx + r, sy + r], color=col,
-                           thickness=2, parent=dl)
-    else:
-        dpg.draw_circle([sx, sy], r, color=[0, 0, 0, 0], fill=col, parent=dl,
-                        segments=24)
-
-
-MESH_MAX_PARTICLES = 120  # above this, custom meshes fall back to the box
-MESH_FRAME_BUDGET = 1500  # max mesh polygons per frame (adaptive LOD)
-MESH_MIN_R = 3.0  # smaller on-screen customs fall back to the box
-
-
-def _find_model_file(base):
-    """Resolve a stored model basename against likely locations."""
-    if not base:
-        return ""
-    cands = [os.path.join(os.getcwd(), base),
-             os.path.join(PS.app_base_dir(), base),
-             os.path.join(PS.app_base_dir(), "assets", base)]
-    for p in cands:
-        try:
-            if os.path.isfile(p):
-                return p
-        except Exception:
-            pass
-    return ""
-
-
-def state_model_ref(s):
-    """Model ref for a state (matches current_effect()'s convention)."""
-    try:
-        cm = s.get("customModel") or {}
-        return (str((s.get("modelRefs") or [""])[0] or "")
-                or str(cm.get("node") or ""))
-    except Exception:
-        return ""
-
-
-def _iter_custom_meshes(states):
-    """Yield (ref, tris, texels, culls) for custom states with models."""
-    for s in states or []:
-        try:
-            if str(s.get("shape", "")).lower() != "custom":
-                continue
-            cm = s.get("customModel") or {}
-            path = cm.get("path") or ""
-            if not path:
-                path = _find_model_file(cm.get("file") or "")
-            if not path:
-                continue
-            tris, texels, culls = mesh_cache.load_mesh(path,
-                                                       cm.get("node") or "")
-            if not tris:
-                continue
-            yield state_model_ref(s), tris, texels, culls
-        except Exception:
-            continue
-
-
-def custom_mesh():
-    """(normalized tris, per-tri material (r,g,b), per-tri cullable).
-
-    Nones when no model resolves. Prefers the selected state, else the
-    first custom-shaped state carrying a model. Never mutates APP.
-    """
-    states = APP.states
-    if 0 <= APP.sel_state < len(states):
-        ordered = [states[APP.sel_state]]
-        ordered.extend(s for s in states if
-                       not any(s is o for o in ordered))
-    else:
-        ordered = list(states)
-    for _ref, tris, texels, culls in _iter_custom_meshes(ordered):
-        return tris, texels, culls
-    return None, None, None
-
-
-def custom_mesh_tris():
-    """Normalized mesh triangles or None (see custom_mesh)."""
-    tris, _tex, _cull = custom_mesh()
-    return tris
-
-
-def _mesh_projector(app, cx, cy):
-    """Camera projector with trig hoisted (screen map of App.proj)."""
-    cam = app.cam
-    syaw, cyaw = math.sin(cam["yaw"]), math.cos(cam["yaw"])
-    spit, cpit = math.sin(cam["pitch"]), math.cos(cam["pitch"])
-    zoom = cam["zoom"]
-    focal = cam.get("focal", 620.0)
-    ox, oy = cam["ox"], cam["oy"]
-
-    def proj(wx, wy, wz, lx, ly, lz, ws):
-        x = wx + lx * ws
-        y = wy + ly * ws
-        z = wz + lz * ws
-        x1 = x * cyaw + z * syaw
-        z1 = -x * syaw + z * cyaw
-        y2 = y * cpit - z1 * spit
-        z2 = y * spit + z1 * cpit
-        sc = zoom * focal / (focal + z2)
-        return (cx + ox + x1 * sc, cy + oy - y2 * sc, z2)
-
-    return proj
-
-
-def _lod_tris(tris, texels, culls, n_total):
-    keep = max(8, MESH_FRAME_BUDGET // max(1, int(n_total)))
-    if len(tris) <= keep:
-        return tris, texels, culls
-    step = len(tris) / keep
-    idx = [int(i * step) for i in range(keep)]
-    return ([tris[i] for i in idx], [texels[i] for i in idx],
-            [culls[i] for i in idx])
-def mesh_frame(app, cx, cy, n_total):
-    """Frame-hoisted custom-mesh data: (tris, texels, culls, proj) or None.
-
-    Resolves the preferred mesh once and stride-downsamples it to the
-    frame polygon budget (see frame_meshes() for the multi-ref variant).
-    """
-    tris, texels, culls = custom_mesh()
-    if not tris:
-        return None
-    tris, texels, culls = _lod_tris(tris, texels, culls, n_total)
-    return (tris, texels, culls, _mesh_projector(app, cx, cy))
-
-
-def frame_meshes(app, cx, cy, n_total):
-    """({ref: (tris, texels, culls)}, proj) for custom states with models.
-
-    One entry per model ref (LOD applied); (None, None) when nothing
-    resolves. Used by the morph renderer so each blend side draws its
-    own mesh.
-    """
-    entries = {}
-    for ref, tris, texels, culls in _iter_custom_meshes(app.states):
-        if ref not in entries:
-            entries[ref] = _lod_tris(tris, texels, culls, n_total)
-    if not entries:
-        return None, None
-    return entries, _mesh_projector(app, cx, cy)
-
-
-def draw_custom_mesh_3d(dl, mesh_data, wx, wy, wz, ws_world, col):
-    """Draw one particle as its uploaded mesh, camera-projected.
-
-    mesh_data comes from mesh_frame() (frame-hoisted). Each triangle is
-    filled with its material color; the particle color acts as a tint
-    (white = natural materials). Triangles are painter-sorted far to
-    near and single-sided backfaces are culled, so closed meshes read
-    as solids instead of a scrambled blob. ws_world is the mesh
-    half-extent in world units. Returns True when drawn, False to fall
-    back to the box.
-    """
-    if mesh_data is None or ws_world <= 0:
-        return False
-    try:
-        tris, texels, culls, proj = mesh_data
-        tr, tg, tb = (int(col[0]), int(col[1]), int(col[2]))
-        a = max(0, min(255, int(col[3])))
-        natural = (tr == 255 and tg == 255 and tb == 255)
-        poly = dpg.draw_polygon
-        items = []
-        for tri, (mr, mg, mb), cull in zip(tris, texels, culls):
-            (ax, ay, az), (bx, by, bz), (cx_, cy_, cz_) = tri
-            x0, y0, z0 = proj(wx, wy, wz, ax, ay, az, ws_world)
-            x1, y1, z1 = proj(wx, wy, wz, bx, by, bz, ws_world)
-            x2, y2, z2 = proj(wx, wy, wz, cx_, cy_, cz_, ws_world)
-            if cull and (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0) >= 0:
-                continue  # backface in screen space (y-down)
-            if natural:
-                fill = [mr, mg, mb, a]
-            else:
-                fill = [mr * tr // 255, mg * tg // 255, mb * tb // 255, a]
-            items.append(((z0 + z1 + z2) / 3.0, [[x0, y0], [x1, y1],
-                                                 [x2, y2]], fill))
-        items.sort(key=lambda t: t[0], reverse=True)
-        for _z, pts, fill in items:
-            poly(pts, color=[0, 0, 0, 0], fill=fill, parent=dl)
-    except Exception:
-        return False
-    return True
-
-
-def _split_alpha(bt):
-    t = max(0.0, min(1.0, float(bt)))
-    return (max(0, min(255, int(round(255 * (1.0 - t))))),
-            max(0, min(255, int(round(255 * t)))))
-
-
-def _draw_morph_2d(dl, x, y, r, col, shp_a, shp_b, bt, glow_col):
-    """Cross-fade companion shape; single draw outside the window."""
-    if bt <= 0.0 or not shp_b or shp_b == shp_a:
-        draw_shape_2d(dl, x, y, r, shp_a, col, glow_col)
-        return
-    aA, aB = _split_alpha(bt)
-    draw_shape_2d(dl, x, y, r, shp_a,
-                  [col[0], col[1], col[2], aA], None)
-    draw_shape_2d(dl, x, y, r, shp_b,
-                  [col[0], col[1], col[2], aB], None)
-
-
-def _mesh_entry(fm, ref):
-    """Assemble a draw-ready mesh tuple from frame_meshes() output.
-
-    Falls back to the selected state's model (classic single-model
-    behavior) and then to the sole entry, so particles outside the
-    morph window — where no blend ref is known — still draw the mesh
-    instead of the placeholder primitive.
-    """
-    if fm is None:
-        return None
-    entries, proj = fm
-    e = entries.get(ref)
-    if e is None:
-        try:
-            selref = state_model_ref(APP.states[APP.sel_state])
-        except Exception:
-            selref = ""
-        e = entries.get(selref)
-    if e is None and len(entries) == 1:
-        e = next(iter(entries.values()))
-    return (e[0], e[1], e[2], proj) if e else None
-
-
-def _draw_side_3d(dl, mctx, shape, mesh_entry, col, sx, sy, r):
-    """One morph side in 3D: mesh when resolved, else primitive."""
-    if shape == "custom" and mesh_entry is not None and mctx is not None:
-        wx, wy, wz, ws = mctx
-        if draw_custom_mesh_3d(dl, mesh_entry, wx, wy, wz, ws, col):
-            return
-    draw_shape_3d(dl, sx, sy, r, shape, col)
-
-
-def _draw_morph_3d(dl, mctx, sx, sy, r, col, side_a, side_b, bt, fm):
-    """Cross-fade companion side; sides are (shape, ref) tuples."""
-    shp_a, ref_a = side_a
-    shp_b, ref_b = side_b
-    same = (not shp_b or shp_b == shp_a) and not (
-        shp_a == "custom" and ref_a != ref_b)
-    if bt <= 0.0 or same:
-        _draw_side_3d(dl, mctx, shp_a,
-                      _mesh_entry(fm, ref_a) if shp_a == "custom" else None,
-                      col, sx, sy, r)
-        return
-    aA, aB = _split_alpha(bt)
-    _draw_side_3d(dl, mctx, shp_a,
-                  _mesh_entry(fm, ref_a) if shp_a == "custom" else None,
-                  [col[0], col[1], col[2], aA], sx, sy, r)
-    _draw_side_3d(dl, mctx, shp_b,
-                  _mesh_entry(fm, ref_b) if shp_b == "custom" else None,
-                  [col[0], col[1], col[2], aB], sx, sy, r)
-
-
-def dot_style(app, p):
-    """(fill_rgba, radius, shape) shared by 2D/3D drawing."""
-    if app.colormode == "gradient":
-        smp = SimEngine.sample_tracks(p[13], p[4], p[20], p[21])
-        return (_c(smp["color"]), max(1.5, smp["size"] * 0.45), smp["shape"])
-    import re as _re
-    st = app.states[app.sel_state] if 0 <= app.sel_state < len(app.states) else None
-    col = ((st.get("appearance", {}) if st else {}).get("color") or "#ffffff")
-    try:
-        r0 = max(1.5, float(app.sf_size()) * 0.45)
-    except (ValueError, TypeError):
-        r0 = 4.0
-    shp = (app.sf_shape() or "").lower()
-    ok = PS.SHAPES_3D if app.ptype == "3d" else PS.SHAPES_2D
-    if not _re.fullmatch(r"#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})", col or ""):
-        col = "#ffffff"
-    return (_c(col), r0, shp if shp in ok else ok[0])
-
-
-def paint_bg_grid_2d(app, dl, W, H, cx, cy):
-    """Viewport backdrop + perspective grid (no guides, no particles)."""
-    dpg.draw_rectangle([0, 0], [W, H], color=[0, 0, 0, 0],
-                       fill=[22, 23, 31, 255], parent=dl)
-    try:
-        ox, oy, z = app.cam["ox"], app.cam["oy"], app.cam["zoom"]
-    except Exception:
-        ox, oy, z = 0.0, 0.0, 1.0
-    gx, gy = view2d(0.0, 0.0, cx, cy, ox, oy, 1.0)
-    ex, ey = view2d(app.emitter2d[0], app.emitter2d[1], cx, cy, ox, oy, z)
-    horizon = H * 0.42 + app.cam["oy"]
-    dpg.draw_line([0, horizon], [W, horizon], color=[58, 61, 85, 255], parent=dl)
-    for i in range(1, 9):
-        y = horizon + (H - horizon) * (i / 9) ** 1.6
-        dpg.draw_line([0, y], [W, y], color=[44, 46, 68, 255], parent=dl)
-    step = max(1, W / 14) * z
-    for i in range(-10, 11):
-        dpg.draw_line([gx, horizon], [gx + i * step, H],
-                      color=[44, 46, 68, 255], parent=dl)
-    return gx, horizon, ex, ey
-
-
-def paint_guides_2d(app, dl, W, H, cx, cy, eff, gx, horizon, ex, ey):
-    """Emission zone + propagation cone guides (zoom-aware sizes)."""
-    try:
-        _zv = app.cam["zoom"]
-    except Exception:
-        _zv = 1.0
-    if eff is not None:
-        em = eff["emitter"]
-        if bool(em.get("emissionZone", {}).get("showZone", True)):
-            z = em.get("emissionZone", {})
-            zs = str(z.get("shape", "Circle")).lower()
-            rot = math.radians(float(z.get("rotation", 0) or 0))
-            cr, sr = math.cos(rot), math.sin(rot)
-            blue = [77, 159, 255, 255]
-            if zs == "rectangle":
-                w = (z.get("width", 100) or 100) / 2 * _zv
-                h = (z.get("height", 60) or 60) / 2 * _zv
-                q = [(-w, -h), (w, -h), (w, h), (-w, h)]
-                q = [[ex + x * cr - y * sr, ey + x * sr + y * cr] for x, y in q]
-                dpg.draw_polygon(q, color=blue, parent=dl)
-            elif zs == "line":
-                ln = (z.get("length", 100) or 100) / 2 * _zv
-                a = [ex - ln * cr, ey - ln * sr]
-                b = [ex + ln * cr, ey + ln * sr]
-                dpg.draw_line(a, b, color=blue, parent=dl)
-            elif zs != "point":
-                r = max(2.0, float(z.get("radius", 10) or 10) * _zv)
-                dpg.draw_circle([ex, ey], r, color=blue, parent=dl, segments=40)
-        cone = em.get("propagationCone", {})
-        if bool(cone.get("showCone", True)):
-            base = float(cone.get("direction", 0))
-            spread = float(cone.get("spread", 90))
-            if spread < 360:
-                L = 110 * _zv
-                a1 = math.radians(base - spread / 2)
-                a2 = math.radians(base + spread / 2)
-                dpg.draw_line([ex, ey],
-                              [ex + math.cos(a1) * L, ey + math.sin(a1) * L],
-                              color=list(YELLOW) + [255], parent=dl)
-                dpg.draw_line([ex, ey],
-                              [ex + math.cos(a2) * L, ey + math.sin(a2) * L],
-                              color=list(YELLOW) + [255], parent=dl)
-                arc = [[ex + math.cos(math.radians(base - spread / 2 + spread * k / 16)) * L,
-                        ey + math.sin(math.radians(base - spread / 2 + spread * k / 16)) * L]
-                       for k in range(17)]
-                dpg.draw_polyline(arc, color=list(YELLOW) + [255], parent=dl)
-    return ex, ey
-
-
-def paint_back_2d(app, dl, W, H, cx, cy, eff):
-    """Viewport backdrop + grid + zone/cone guides (no particles)."""
-    gx, horizon, ex, ey = paint_bg_grid_2d(app, dl, W, H, cx, cy)
-    paint_guides_2d(app, dl, W, H, cx, cy, eff, gx, horizon, ex, ey)
-    return ex, ey
-
-
-def paint_dots_2d(app, dl, tracks, cx=None, cy=None):
-    """Particle dots only (vector path), projected through view2d."""
-    if cx is None or cy is None:
-        try:
-            _cw, _ch = dpg.get_item_rect_size("vp_draw")
-            cx, cy = _cw * 0.5, _ch * 0.52
-        except Exception:
-            cx, cy = 450.0, 320.0
-    try:
-        ox, oy, z = app.cam["ox"], app.cam["oy"], app.cam["zoom"]
-    except Exception:
-        ox, oy, z = 0.0, 0.0, 1.0
-    out = app.sim._cpp_out
-    if out is not None:
-        xs, ys, rs, cs, ss = out["x"], out["y"], out["r"], out["color"], out["shape"]
-        n = len(xs)
-        bseg_arr = out.get("bseg") if isinstance(out, dict) else None
-        bt_arr = out.get("bt") if isinstance(out, dict) else None
-        same_len = tracks is not None and len(tracks) == len(APP.states)
-        glow = app.glow and n <= 450
-        for i in range(n):
-            col = _c("#%06x" % cs[i])
-            if glow:
-                hr = max(1.0, rs[i] * z * 2.2)
-                dpg.draw_circle([cx + ox + xs[i] * z, cy + oy + ys[i] * z],
-                                hr,
-                                color=[0, 0, 0, 0],
-                                fill=[col[0] * 35 // 100, col[1] * 35 // 100,
-                                      col[2] * 35 // 100, 255], parent=dl,
-                                segments=16)
-        for i in range(n):
-            col_i = _c("#%06x" % cs[i])
-            shp = PS.SHAPE_ORDER[ss[i]]
-            shpA, shpB, bt = shp, None, 0.0
-            if bseg_arr is not None and bt_arr is not None and same_len:
-                try:
-                    bs, t = int(bseg_arr[i]), float(bt_arr[i])
-                except (ValueError, TypeError):
-                    bs, t = -1, 0.0
-                if 0 <= bs and bs + 1 < len(tracks) and 0.0 <= t <= 1.0:
-                    shpA = tracks[bs]["shape"]
-                    shpB = tracks[bs + 1]["shape"]
-                    bt = t
-            _draw_morph_2d(dl, cx + ox + xs[i] * z, cy + oy + ys[i] * z,
-                           max(1.0, rs[i] * z), col_i,
-                           shpA, shpB, bt, None)
-    else:
-        dots = []
-        grad = (app.colormode == "gradient")
-        for p in app.sim.parts:
-            fill, r, shape = dot_style(app, p)
-            shpA, shpB, bt = shape, None, 0.0
-            if grad:
-                try:
-                    bs, t = SimEngine.blend_window(p[13], p[4])
-                except Exception:
-                    bs, t = -1, 0.0
-                tr = p[13]
-                if 0 <= bs and bs + 1 < len(tr) and 0.0 <= t <= 1.0:
-                    shpA = tr[bs].get("shape", shape)
-                    shpB = tr[bs + 1].get("shape", shape)
-                    bt = t
-            dots.append((p[0], p[1], r, shpA, shpB, bt, fill))
-        glow = app.glow and len(dots) <= 450
-        for x, y, r, a, b, bt, fill in dots:
-            gc = None
-            if glow:
-                gc = [fill[0] * 35 // 100, fill[1] * 35 // 100,
-                      fill[2] * 35 // 100, 255]
-            _draw_morph_2d(dl, cx + ox + x * z, cy + oy + y * z,
-                           max(1.0, r * z), fill, a, b, bt, gc)
-
-
-def paint_front_2d(dl, W, H, ex, ey, z=1.0):
-    """Vignette + emitter gizmo overlay (gizmo scales with zoom)."""
-    # vignette strips + gizmo
-    m = min(W, H)
-    t = max(14, m * 0.07)
-    vc = [14, 16, 22, 255]
-    dpg.draw_rectangle([0, 0], [W, t], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([0, H - t], [W, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([0, 0], [t, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([W - t, 0], [W, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    _a = 95 * z
-    dpg.draw_arrow([ex, ey], [ex + _a, ey], color=[255, 59, 59, 255],
-                   thickness=6, parent=dl)
-    dpg.draw_arrow([ex, ey], [ex, ey - _a], color=[47, 107, 255, 255],
-                   thickness=6, parent=dl)
-    dpg.draw_circle([ex, ey], max(3.0, 10 * z), color=[123, 97, 255, 255],
-                    fill=[255, 255, 255, 255], thickness=3, parent=dl,
-                    segments=20)
-
-
-def view2d(x, y, cx, cy, ox, oy, z):
-    """2D world -> drawlist screen (the ONE 2D view transform).
-
-    screen = pivot + world * zoom with pivot (cx+ox, cy+oy). Every 2D
-    painter (dots, trails, grid, guides, gizmo) must go through here so
-    zoom/pan stay glued. At z=1/ox=oy=0 it is the legacy identity.
-    """
-    return (cx + ox + x * z, cy + oy + y * z)
-
-
-def view2d_inv(sx, sy, cx, cy, ox, oy, z):
-    """Drawlist screen -> 2D world (gizmo drags)."""
-    z = z if abs(z) > 1e-9 else 1.0
-    return ((sx - cx - ox) / z, (sy - cy - oy) / z)
-
-
-def trails_on(app, em):
-    """Trail mode with an active block → ribbons only (dots hidden)."""
-    try:
-        return bool(getattr(app, "trail", False)) and PS.trails_active(
-            (em or {}).get("trails"))
-    except Exception:
-        return False
-
-
-def _hide_trail_particles(em):
-    """Dots hidden only when the block says so (default True = old look)."""
-    try:
-        return bool((em.get("trails") or {}).get("hideParticle", True))
-    except Exception:
-        return True
-
-
-#: above this many live trails the strip renderer falls back to one
-#: flat polyline per trail so the viewport never hitches
-TRAIL_STRIP_FALLBACK_N = 48
-
-
-def _trail_lut_for(tcfg):
-    """Baked tables for the live block (cached APP.trail_lut when fresh)."""
-    try:
-        lut = getattr(APP, "trail_lut", None) or {}
-        if lut.get("w") and lut.get("c"):
-            return lut["w"], lut["c"]
-    except Exception:
-        pass
-    return PS.bake_curve((tcfg or {}).get("widthCurve"), 64), \
-        PS.bake_gradient((tcfg or {}).get("colorStops"),
-                         (tcfg or {}).get("alphaStops"))
-
-
-def _paint_ribbon_trail(app, dl, raw, key, style, wlut, grad, now, sub,
-                        max_segs=8, core_on=True, z=1.0):
-    """Glow pass + outer/edge strip + inner core strip. Returns draws.
-
-    raw is pre-strided to MAX_INPUT_PTS, then smoothed, then strided
-    again to max_segs stations, so per-trail CPU stays flat. Widths are
-    world units scaled by the view zoom z (2D); the minScreenWidth floor
-    stays in px. Pass z=1.0 when pts are already screen-space (3D).
-    """
-    if TR is None:
-        return 0
-    pts = [tuple(p[:2]) for p in TR.pre_stride(raw)]
-    if len(pts) < 2:
-        return 0
-    pts = _smooth_pts(pts, sub)
-    # glow polyline on a light stride of the smoothed points
-    gpts = pts if len(pts) <= 32 else \
-        [pts[i] for i in TR.stride_indices(len(pts), 31)]
-    n = len(pts)
-    draws = 0
-    ts = [i / (n - 1) for i in range(n)]
-    idx = TR.stride_indices(n, max_segs)
-    spts = [pts[i] for i in idx]
-    sts = [ts[i] for i in idx]
-    minw = style["minScreenWidth"]
-    widths = [max(minw, TR.width_at(t, style, wlut) * z) for t in sts]
-    phase = (sum(map(ord, str(key))) % 1000) / 1000.0
-    fl = TR.flicker_factor(now, style["flickerHz"], style["flickerAmt"],
-                           phase)
-    # glow under-pass: one wide translucent polyline
-    if style["glowWidth"] > 0.0 and style["glowAlpha"] > 0.0:
-        _gr, _gg, _gb, ga0 = TR.lut_color(grad, 0.0)
-        er, eg, eb = style["edgeColor"]
-        ga = max(0, min(255, int(round(ga0 * style["glowAlpha"] * fl))))
-        if ga > 0:
-            dpg.draw_polyline(gpts, color=[int(er), int(eg), int(eb), ga],
-                              thickness=max(1, int(round(max(widths)
-                                                          * style["glowWidth"]))),
-                              parent=dl)
-            draws += 1
-    # outer (edge-mixed) strip, full width
-    left, right = TR.build_ribbon(spts, widths)
-    for k in range(len(idx) - 1):
-        tm = (sts[k] + sts[k + 1]) * 0.5
-        r, g, b, a = TR.lut_color(grad, tm)
-        rr, gg, bb = TR.outer_color((float(r), float(g), float(b)), style)
-        aa = max(0, min(255, int(round(TR.outer_alpha(float(a), style)
-                                                 * fl))))
-        if aa <= 0:
-            continue
-        dpg.draw_polygon(TR.seg_quad(left, right, k),
-                         color=[0, 0, 0, 0],
-                         fill=[int(rr), int(gg), int(bb), aa], parent=dl)
-        draws += 1
-    # inner core strip (narrower, brighter)
-    cw_frac = style["coreWidth"] if core_on else 0.0
-    if cw_frac > 0.01:
-        cleft, cright = TR.build_ribbon(
-            spts, [w * cw_frac for w in widths])
-        for k in range(len(idx) - 1):
-            tm = (sts[k] + sts[k + 1]) * 0.5
-            r, g, b, a = TR.lut_color(grad, tm)
-            rr, gg, bb = TR.core_color((float(r), float(g), float(b)),
-                                      style)
-            aa = max(0, min(255, int(round(float(a) * fl))))
-            if aa <= 0:
-                continue
-            dpg.draw_polygon(TR.seg_quad(cleft, cright, k),
-                             color=[0, 0, 0, 0],
-                             fill=[int(rr), int(gg), int(bb), aa], parent=dl)
-            draws += 1
-    return draws
-
-
-def _paint_legacy_trail(app, dl, pts):
-    """Flat fallback polyline (perf guard only, not a look)."""
-    try:
-        tcfg = (app._legacy_tcfg or {})
-    except Exception:
-        tcfg = {}
-    col = _c(str(tcfg.get("colorHead", "#ffffff") or "#ffffff"))
-    a = max(0, min(255, int(tcfg.get("alphaHead", 255) or 0)))
-    w = max(1, int(round(float(tcfg.get("widthStart", 8.0) or 0) * 0.5)))
-    dpg.draw_polyline(pts, color=[col[0], col[1], col[2], a],
-                      thickness=w, parent=dl)
-    app._trail_draws += 1
-
-
-def _smooth_pts(pts, subdiv):
-    """Catmull-Rom subdivision (0 = off). Points are (x, y) or (x, y, z)."""
-    if subdiv <= 0 or len(pts) < 4:
-        return pts
-    dim = len(pts[0])
-    out = []
-    for i in range(len(pts) - 1):
-        p0 = pts[max(0, i - 1)]
-        p1 = pts[i]
-        p2 = pts[i + 1]
-        p3 = pts[min(len(pts) - 1, i + 2)]
-        out.append(p1)
-        for s in range(1, subdiv + 1):
-            t = s / (subdiv + 1)
-            t2, t3 = t * t, t * t * t
-            q = []
-            for c in range(dim):
-                q.append(0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t
-                                + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2
-                                + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3))
-            out.append(tuple(q))
-    out.append(pts[-1])
-    return out
-
-
-def paint_trails_2d(app, dl, eff, cx, cy):
-    """LUT-driven ribbon strips (glow + edge strip + core); see
-    editor/trail_render.py for the silhouette math. Histories are 2D
-    world coords, projected through view2d (zoom-aware)."""
-    try:
-        tcfg = (eff.get("emitter") or {}).get("trails") if eff else None
-    except Exception:
-        return
-    if not PS.trails_active(tcfg):
-        return
-    if TR is None:
-        return
-    try:
-        ox, oy, z = app.cam["ox"], app.cam["oy"], app.cam["zoom"]
-    except Exception:
-        ox, oy, z = 0.0, 0.0, 1.0
-    try:
-        style = TR.resolve_style(tcfg)
-        wlut, grad = _trail_lut_for(tcfg)
-        sub = max(0, int(tcfg.get("smoothing", 0) or 0))
-        now = time.time()
-        hists = list((getattr(app.sim, "trail_hist", {}) or {}).items())
-        flat = len(hists) > TRAIL_STRIP_FALLBACK_N
-        segs, core_on = TR.detail_for_count(len(hists))
-        app._legacy_tcfg = tcfg
-        dbg = getattr(app, "trail_dbg", {}) or {}
-        for key, hist in hists:
-            if len(hist) < 2:
-                continue
-            raw = [view2d(x, y, cx, cy, ox, oy, z)
-                   for (x, y, _z, _t) in hist]
-            if flat:
-                _paint_legacy_trail(app, dl, _smooth_pts(raw, sub))
-                continue
-            app._trail_draws += _paint_ribbon_trail(
-                app, dl, raw, key, style, wlut, grad, now, sub,
-                segs, core_on, z)
-            if dbg.get("points") or dbg.get("bounds"):
-                pts = _smooth_pts(raw, sub)
-            if dbg.get("points"):
-                for (px, py) in pts:
-                    dpg.draw_circle([px, py], 2, color=[255, 201, 60, 255],
-                                    parent=dl)
-            if dbg.get("bounds"):
-                xs = [p[0] for p in pts]
-                ys = [p[1] for p in pts]
-                dpg.draw_rectangle([min(xs), min(ys)], [max(xs), max(ys)],
-                                   color=[77, 159, 255, 255], parent=dl)
-    except Exception:
-        pass
-
-
-def _update_trail_stats():
-    """Live readout at <=4 Hz (never per frame)."""
-    try:
-        now = time.time()
-        if now - APP._trail_stats_t < 0.25:
-            return
-        APP._trail_stats_t = now
-        hist = getattr(APP.sim, "trail_hist", {}) or {}
-        nv = sum(len(h) for h in hist.values())
-        dpg.set_value("trail_stats",
-                      "trails: %d  verts: %d  draws: %d  sim: %.2fms  "
-                      "render: %.2fms" % (
-                          len(hist), nv, APP._trail_draws, APP._sim_ms,
-                          APP._render_ms))
-        try:
-            if now - getattr(APP, "_tpl_t", 0.0) > 2.0:
-                cur = str(dpg.get_value("status_text") or "")
-                if cur.startswith("Applied:"):
-                    APP.set_status("Ready", OK)
-                for _tag in ("tpl_applied", "tpl_status"):
-                    try:
-                        if dpg.does_item_exist(_tag) and str(
-                                dpg.get_value(_tag) or "").startswith(
-                                ("Applied:", "Preset saved:")):
-                            dpg.set_value(_tag, "")
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-    except Exception:
-        pass
-
-
-def draw_view_2d(app, dl, W, H, cx, cy, eff, tracks=None):
-    ex, ey = paint_back_2d(app, dl, W, H, cx, cy, eff)
-    em = (eff.get("emitter") or {}) if eff else None
-    if (not trails_on(app, em)) or (not _hide_trail_particles(em)):
-        paint_dots_2d(app, dl, tracks, cx, cy)
-    paint_trails_2d(app, dl, eff, cx, cy)
-    paint_front_2d(dl, W, H, ex, ey, app.cam.get("zoom", 1.0))
-
-
-def paint_bg_grid_3d(app, dl, W, H, cx, cy):
-    """Viewport backdrop + perspective floor grid (no guides, no particles)."""
-    dpg.draw_rectangle([0, 0], [W, H], color=[0, 0, 0, 0],
-                       fill=[20, 21, 28, 255], parent=dl)
-    app.cam["focal"] = ((max(100, H) * 0.5) /
-                        max(0.05, math.tan(math.radians(app.fov / 2))))
-    P = lambda x, y, z: app.proj(x, y, z, cx, cy)
-    R, STEP = 260, 52
-    for k in range(-R // STEP, R // STEP + 1):
-        d = k * STEP
-        x1, y1, _, _ = P(-R, 0, d)
-        x2, y2, _, _ = P(R, 0, d)
-        dpg.draw_line([x1, y1], [x2, y2], color=[44, 46, 68, 255], parent=dl)
-        x1, y1, _, _ = P(d, 0, -R)
-        x2, y2, _, _ = P(d, 0, R)
-        dpg.draw_line([x1, y1], [x2, y2], color=[44, 46, 68, 255], parent=dl)
-
-
-def paint_guides_3d(app, dl, cx, cy, em):
-    """Emission zone + propagation cone guides."""
-    P = lambda x, y, z: app.proj(x, y, z, cx, cy)
-    zone = em.get("emissionZone", {})
-    EX, EY, EZ = app.emitter_pos
-    blue = [77, 159, 255, 255]
-    if bool(zone.get("showZone", True)):
-        zs = str(zone.get("shape", "sphere"))
-        if zs == "sphere":
-            r = max(4.0, float(zone.get("radius", 10) or 10))
-            sx, sy, sc, _ = P(EX, EY, EZ)
-            dpg.draw_circle([sx, sy], r * sc, color=blue, parent=dl, segments=40)
-        elif zs == "box":
-            w = float(zone.get("width", 100) or 100) / 2
-            h = float(zone.get("height", 60) or 60) / 2
-            d = float(zone.get("depth", 60) or 60) / 2
-            rz = math.radians(float(zone.get("rotationZ", 0) or 0))
-            crz, srz = math.cos(rz), math.sin(rz)
-            v = [(-w, -h, -d), (w, -h, -d), (w, h, -d), (-w, h, -d),
-                 (-w, -h, d), (w, -h, d), (w, h, d), (-w, h, d)]
-            v = [(EX + x * crz - y * srz, EY + x * srz + y * crz, EZ + z)
-                 for (x, y, z) in v]
-            q = [P(*p)[:2] for p in v]
-            for a, b in [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6),
-                         (6, 7), (7, 4), (0, 4), (1, 5), (2, 6), (3, 7)]:
-                dpg.draw_line(list(q[a]), list(q[b]), color=blue, parent=dl)
-        elif zs == "line":
-            ln = (zone.get("length", 100) or 100) / 2
-            rz = math.radians(float(zone.get("rotationZ", 0) or 0))
-            crz, srz = math.cos(rz), math.sin(rz)
-            a = P(EX - ln * crz, EY - ln * srz, EZ)[:2]
-            b = P(EX + ln * crz, EY + ln * srz, EZ)[:2]
-            dpg.draw_line(list(a), list(b), color=blue, parent=dl)
-    cone = em.get("propagationCone", {})
-    if bool(cone.get("showCone", True)):
-        spread = float(cone.get("spread", 90))
-        az = math.radians(float(cone.get("directionZ", 0)))
-        el = math.radians(float(cone.get("directionY", 0)))
-        if spread < 360:
-            bx, by, bz = (math.cos(el) * math.cos(az), math.sin(el),
-                          math.cos(el) * math.sin(az))
-            ux, uy, uz = (0.0, 1.0, 0.0) if abs(by) < 0.95 else (1.0, 0.0, 0.0)
-            ex_, ey_, ez_ = (by * uz - bz * uy, bz * ux - bx * uz,
-                             bx * uy - by * ux)
-            n = math.sqrt(ex_ ** 2 + ey_ ** 2 + ez_ ** 2) or 1.0
-            ex_, ey_, ez_ = ex_ / n, ey_ / n, ez_ / n
-            off = math.tan(math.radians(spread / 2))
-            L = 110.0
-            x1, y1, _, _ = P(EX, EY, EZ)
-            for sgn in (1.0, -1.0):
-                dx, dy, dz = (bx + ex_ * off * sgn, by + ey_ * off * sgn,
-                              bz + ez_ * off * sgn)
-                n2 = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
-                x2, y2, _, _ = P(EX + dx / n2 * L, EY + dy / n2 * L,
-                                  EZ + dz / n2 * L)
-                dpg.draw_line([x1, y1], [x2, y2],
-                              color=list(YELLOW) + [255], parent=dl)
-
-
-def paint_back_3d(app, dl, W, H, cx, cy, em):
-    """Viewport backdrop + floor grid + zone/cone guides (no particles)."""
-    paint_bg_grid_3d(app, dl, W, H, cx, cy)
-    paint_guides_3d(app, dl, cx, cy, em)
-
-
-def paint_dots_3d(app, dl, cx, cy, tracks):
-    """Particle dots only (vector path, painter-sorted)."""
-    P = lambda x, y, z: app.proj(x, y, z, cx, cy)
-    out = app.sim._cpp_out
-    focal = app.cam.get("focal", 620.0)
-    if out is not None:
-        order = sorted(range(len(out["x"])), key=out["depth"].__getitem__)
-        fm, fm_done = None, False
-        bseg_arr = out.get("bseg") if isinstance(out, dict) else None
-        bt_arr = out.get("bt") if isinstance(out, dict) else None
-        same_len = tracks is not None and len(tracks) == len(APP.states)
-        for i in order:
-            col = PS.StudioApp._depth_shade("#%06x" % out["color"][i],
-                                            out["depth"][i], focal)
-            sh = PS.SHAPE_ORDER[out["shape"][i]]
-            colA = _c(col)
-            shpA, shpB, refA, refB, bt = sh, None, "", "", 0.0
-            if bseg_arr is not None and bt_arr is not None and same_len:
-                try:
-                    bs, t = int(bseg_arr[i]), float(bt_arr[i])
-                except (ValueError, TypeError):
-                    bs, t = -1, 0.0
-                if 0 <= bs and bs + 1 < len(tracks) and 0.0 <= t <= 1.0:
-                    shpA = tracks[bs]["shape"]
-                    shpB = tracks[bs + 1]["shape"]
-                    refA = state_model_ref(APP.states[bs])
-                    refB = state_model_ref(APP.states[bs + 1])
-                    bt = t
-            mctx = None
-            if (shpA == "custom" or shpB == "custom") and \
-                    out["r"][i] >= MESH_MIN_R and \
-                    len(out["x"]) <= MESH_MAX_PARTICLES:
-                if not fm_done:
-                    fm_done = True
-                    fm = frame_meshes(app, cx, cy, len(out["x"]))
-                if fm is not None:
-                    _, _, sc0, _ = app.proj(out["wx"][i], out["wy"][i],
-                                           out["z"][i], cx, cy)
-                    if sc0 > 1e-6:
-                        mctx = (out["wx"][i], out["wy"][i], out["z"][i],
-                                out["r"][i] / sc0)
-            _draw_morph_3d(dl, mctx, out["x"][i], out["y"][i], out["r"][i],
-                           colA, (shpA, refA), (shpB, refB), bt, fm)
-    else:
-        projs = []
-        for p in app.sim.parts:
-            sx, sy, sc, depth = P(p[0], p[1], p[10])
-            projs.append((depth, sx, sy, sc, p))
-        projs.sort(key=lambda t: t[0])
-        fm, fm_done = None, False
-        grad = (app.colormode == "gradient")
-        for depth, sx, sy, sc, p in projs:
-            fill, r, shape = dot_style(app, p)
-            shaded = PS.StudioApp._depth_shade(
-                "#%02x%02x%02x" % tuple(fill[:3]), depth, focal)
-            colA = _c(shaded)
-            rs = max(1.0, r * sc)
-            shpA, shpB, refA, refB, bt = shape, None, "", "", 0.0
-            if grad:
-                try:
-                    bs, t = SimEngine.blend_window(p[13], p[4])
-                except Exception:
-                    bs, t = -1, 0.0
-                tr = p[13]
-                if 0 <= bs and bs + 1 < len(tr) and 0.0 <= t <= 1.0 \
-                        and bs + 1 < len(APP.states):
-                    shpA = tr[bs].get("shape", shape)
-                    shpB = tr[bs + 1].get("shape", shape)
-                    refA = state_model_ref(APP.states[bs])
-                    refB = state_model_ref(APP.states[bs + 1])
-                    bt = t
-            mctx = None
-            if (shpA == "custom" or shpB == "custom") and \
-                    rs >= MESH_MIN_R and len(projs) <= MESH_MAX_PARTICLES:
-                if not fm_done:
-                    fm_done = True
-                    fm = frame_meshes(app, cx, cy, len(projs))
-                if fm is not None:
-                    mctx = (p[0], p[1], p[10], r)
-            _draw_morph_3d(dl, mctx, sx, sy, rs, colA,
-                           (shpA, refA), (shpB, refB), bt, fm)
-
-
-def paint_front_3d(app, dl, W, H, cx, cy):
-    """Vignette + 3D emitter gizmo overlay."""
-    P = lambda x, y, z: app.proj(x, y, z, cx, cy)
-    EX, EY, EZ = app.emitter_pos
-    m = min(W, H)
-    t = max(14, m * 0.07)
-    vc = [14, 16, 22, 255]
-    dpg.draw_rectangle([0, 0], [W, t], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([0, H - t], [W, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([0, 0], [t, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    dpg.draw_rectangle([W - t, 0], [W, H], color=[0, 0, 0, 0], fill=vc, parent=dl)
-    ox, oy, _, _ = P(EX, EY, EZ)
-    for (ax, ay, az, col) in [(70, 0, 0, "#ff3b3b"), (0, 70, 0, "#3ddc84"),
-                              (0, 0, 70, "#2f6bff")]:
-        tx, ty, _, _ = P(EX + ax, EY + ay, EZ + az)
-        dpg.draw_arrow([ox, oy], [tx, ty], color=_c(col), thickness=5,
-                       parent=dl)
-    dpg.draw_circle([ox, oy], 8, color=[0, 0, 0, 0], fill=[255, 255, 255, 255],
-                    parent=dl, segments=16)
-
-
-def paint_trails_3d(app, dl, cx, cy, eff):
-    """Projected LUT-driven ribbon strips (same look as 2D)."""
-    try:
-        tcfg = (eff.get("emitter") or {}).get("trails") if eff else None
-    except Exception:
-        return
-    if not PS.trails_active(tcfg):
-        return
-    if TR is None:
-        return
-    try:
-        style = TR.resolve_style(tcfg)
-        wlut, grad = _trail_lut_for(tcfg)
-        sub = max(0, int(tcfg.get("smoothing", 0) or 0))
-        now = time.time()
-        P = lambda x, y, z: app.proj(x, y, z, cx, cy)
-        hists = list((getattr(app.sim, "trail_hist", {}) or {}).items())
-        flat = len(hists) > TRAIL_STRIP_FALLBACK_N
-        segs, core_on = TR.detail_for_count(len(hists))
-        app._legacy_tcfg = tcfg
-        for key, hist in hists:
-            if len(hist) < 2:
-                continue
-            raw = []
-            for (x, y, z, _t) in hist:
-                sx, sy, _sc, _z = P(x, y, z)
-                raw.append((sx, sy))
-            if flat:
-                _paint_legacy_trail(app, dl, _smooth_pts(raw, sub))
-                continue
-            app._trail_draws += _paint_ribbon_trail(
-                app, dl, raw, key, style, wlut, grad, now, sub,
-                segs, core_on)
-            _dbg = getattr(app, "trail_dbg", {}) or {}
-            if _dbg.get("points") or _dbg.get("bounds"):
-                pts = _smooth_pts(raw, sub)
-            if _dbg.get("points"):
-                for (px, py) in pts:
-                    dpg.draw_circle([px, py], 2, color=[255, 201, 60, 255],
-                                    parent=dl)
-            if _dbg.get("bounds"):
-                xs = [p[0] for p in pts]
-                ys = [p[1] for p in pts]
-                dpg.draw_rectangle([min(xs), min(ys)], [max(xs), max(ys)],
-                                   color=[77, 159, 255, 255], parent=dl)
-    except Exception:
-        pass
-
-
-def draw_view_3d(app, dl, W, H, cx, cy, em, tracks=None):
-    paint_back_3d(app, dl, W, H, cx, cy, em)
-    if (not trails_on(app, em)) or (not _hide_trail_particles(em)):
-        paint_dots_3d(app, dl, cx, cy, tracks)
-    paint_trails_3d(app, dl, cx, cy, {"emitter": em} if em is not None else None)
-    paint_front_3d(app, dl, W, H, cx, cy)
-
-
-# ================= ImGui UI =================
+# ================= web viewport bridge =================
 def apply_theme():
     with dpg.theme() as th:
         with dpg.theme_component(dpg.mvAll):
@@ -2097,13 +559,10 @@ def toggle_preview_playback():
             PS.debug_log("viewport-web-transport-failed", str(exc)[:240])
     dpg.configure_item("preview_play_btn",
                        label="Play" if APP._sim_paused else "Pause")
-    APP.sim.last_t = time.time()
 
 
 def restart_preview_playback():
     APP._sim_paused = False
-    APP.sim.reset()
-    APP.sim.last_t = time.time()
     bridge = APP._viewport_bridge
     if bridge is not None:
         try:
@@ -2158,7 +617,6 @@ def stop_web_viewport():
         return
     APP._viewport_closing = True
     APP._viewport_bridge = None
-    APP._viewport_held_keys.clear()
     try:
         bridge.shutdown()
     except Exception as exc:
@@ -2185,9 +643,6 @@ def _drain_viewport_events():
         except queue.Empty:
             return
         if event == "keyDown":
-            code = str(message.get("code", ""))
-            if code:
-                APP._viewport_held_keys.add(code)
             key = str(message.get("key", "")).lower()
             ctrl = bool(message.get("ctrlKey"))
             shift = bool(message.get("shiftKey"))
@@ -2201,8 +656,6 @@ def _drain_viewport_events():
                 choose(MODE_BY_KEY[key]["id"])
             elif key == "escape" and HAS_TPL_UI:
                 TTU.close_popup()
-        elif event == "keyUp":
-            APP._viewport_held_keys.discard(str(message.get("code", "")))
         elif event == "ready":
             APP._viewport_ready = True
             ready_path = os.environ.get("LEMPO_SMOKE_READY_FILE")
@@ -2238,7 +691,6 @@ def _drain_viewport_events():
         elif event == "pick":
             APP._viewport_selection = message
         elif event == "exit" and not APP._viewport_closing:
-            APP._viewport_held_keys.clear()
             APP.set_status("Web viewport closed", WARN)
             APP._viewport_reopen_offered = True
             try:
@@ -2284,7 +736,6 @@ def cb_em_seed(sender=None, app_data=None, *r):
     """Seed box: store the value and reseed the spawn stream immediately."""
     try:
         em_set(("seed",), int(app_data))
-        APP.sim.seed_sim(int(app_data))
     except (ValueError, TypeError):
         pass
 
@@ -2569,7 +1020,6 @@ def set_type(t, commit=True):
         refresh_custom_row()
     except Exception:
         pass
-    APP.sim.reset()
     APP.mark_dirty()
     if commit:
         APP.history_commit()
@@ -2740,8 +1190,6 @@ App.sync_emitter_form = sync_emitter_form
 
 def sync_all(self):
     _set("filename_input", self.filename)
-    _set("fov_input", float(self.fov))
-    _set("sens_input", float(self.sens))
     _set("colormode_radio",
          "Selected" if self.colormode == "selected" else "Gradient")
     self.sync_emitter_form()
@@ -2818,13 +1266,6 @@ try:
 except Exception:
     TW = None
     HAS_TRAIL_WIDGETS = False
-
-try:
-    import trail_render as TR
-    HAS_TRAIL_RENDER = True
-except Exception:
-    TR = None
-    HAS_TRAIL_RENDER = False
 
 try:
     import trail_templates_ui as TTU
@@ -3199,9 +1640,6 @@ def _build_grad_row(tag, label, ckey, akey):
 
 
 def _build_trail_tools():
-    dpg.add_text("Stats", color=list(MUTED) + [255])
-    dpg.add_text("trails: 0  verts: 0  draws: 0",
-                 tag="trail_stats", color=list(MUTED) + [255])
     with dpg.group(horizontal=True):
         dpg.add_text("Preset", color=list(MUTED) + [255])
         dpg.add_combo(tag="trail_preset_combo", items=_trail_preset_names(),
@@ -3214,14 +1652,6 @@ def _build_trail_tools():
         dpg.add_button(label="Del", width=44,
                        callback=lambda *a: _trail_preset_delete())
     with dpg.group(horizontal=True):
-        dpg.add_text("Show", color=list(MUTED) + [255])
-        dpg.add_checkbox(label="Points", tag="trail_dbg_points",
-                         callback=lambda s, a, *r: _trail_dbg_set(
-                             "points", bool(a)))
-        dpg.add_checkbox(label="Bounds", tag="trail_dbg_bounds",
-                         callback=lambda s, a, *r: _trail_dbg_set(
-                             "bounds", bool(a)))
-    with dpg.group(horizontal=True):
         dpg.add_button(label="Copy trails", width=110,
                        callback=lambda *a: trail_section_clipboard("*",
                                                                   "copy"))
@@ -3229,12 +1659,6 @@ def _build_trail_tools():
                        callback=lambda *a: trail_section_clipboard("*",
                                                                    "paste"))
 
-
-def _trail_dbg_set(name, val):
-    try:
-        APP.trail_dbg[name] = val
-    except Exception:
-        pass
 
 
 def _trail_preset_names():
@@ -3378,7 +1802,7 @@ def init_tpl_ctx():
         set_trails=lambda new: APP.em.__setitem__("trails", dict(new)),
         sync_changed=lambda ch: sync_trails_changed(ch),
         rebake=lambda: rebake_trails_lut(),
-        reset_sim=lambda: APP.sim.reset(),
+        reset_sim=restart_preview_playback,
         dirty=lambda: APP.mark_dirty(),
         commit=lambda msg: (APP.history_commit(),
                             APP.set_status(msg, OK)),
@@ -3594,17 +2018,6 @@ def build_topbar():
         dpg.add_radio_button(tag="type_radio", items=["2D", "3D"],
                              default_value="2D", horizontal=True,
                              callback=on_type_radio)
-        dpg.add_text("FOV", color=list(MUTED) + [255])
-        dpg.add_input_float(tag="fov_input", default_value=60.0, width=60,
-                            callback=lambda s, a, *r: (
-                                setattr(APP, "fov",
-                                        max(10.0, min(120.0, float(a)))),
-                                APP.mark_dirty()))
-        dpg.add_text("Sens", color=list(MUTED) + [255])
-        dpg.add_input_float(tag="sens_input", default_value=1.0, width=60,
-                            callback=lambda s, a, *r: setattr(
-                                APP, "sens",
-                                max(0.1, min(5.0, float(a)))))
         dpg.add_button(label="New", callback=lambda *a: do_new(), width=60)
         dpg.add_button(label="Save", callback=lambda *a: do_save(), width=60)
         dpg.add_button(label="Save As", callback=lambda *a: do_save_as(),
@@ -3841,7 +2254,6 @@ def choose(mode_id):
     if trail:
         ensure_trails_for_mode()
     set_type(ptype, commit=False)
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
     if trail:
@@ -3891,7 +2303,6 @@ def del_state():
     APP.sel_state = 0
     APP.sync_state_form()
     refresh_chips()
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
 
@@ -3900,7 +2311,6 @@ def del_state():
 def save_state():
     APP.sync_state_form()
     refresh_chips()
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
 
@@ -3921,7 +2331,6 @@ def apply_template(name):
         APP.states = copy.deepcopy(tpl[states_key])
         APP.sel_state = 0
     APP.sync_all()
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
 
@@ -3934,7 +2343,6 @@ def do_new():
     APP.states = [PS.default_state("birth", 0), PS.default_state("death", 1)]
     APP.sel_state = 0
     APP.sync_all()
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
 
@@ -3962,8 +2370,6 @@ def _apply_loaded_effect(eff, path):
             (APP.em or {}).get("trails")):
         ensure_trails_for_mode()
     APP.sync_all()
-    APP.sim.reset()
-    APP.sim.seed_sim((eff.get("emitter") or {}).get("seed", 0))
     APP.mark_dirty()
     APP.history_commit()
     if _warns:
@@ -4286,7 +2692,6 @@ def _custom_chosen(path, kind):
         else:
             s["customShapeRefs"] = [fname]
     APP.sync_state_form()
-    APP.sim.reset()
     APP.mark_dirty()
     APP.history_commit()
     extra = f" ({len(nodes)} nodes)" if kind == "model" else ""
@@ -4375,389 +2780,6 @@ def open_fast_preview():
 
 
 # ================= mouse + frame loop =================
-def gizmo_hit(lx, ly, W, H, cx, cy):
-    if APP.ptype == "3d":
-        o = APP.proj(*APP.emitter_pos, cx, cy)[:2]
-        if math.hypot(lx - o[0], ly - o[1]) <= 24:
-            return "move"
-        for i, (ax, ay, az) in enumerate(((70, 0, 0), (0, 70, 0),
-                                          (0, 0, 70))):
-            ex, ey, ez = APP.emitter_pos
-            t = APP.proj(ex + ax, ey + ay, ez + az, cx, cy)[:2]
-            dx, dy = t[0] - o[0], t[1] - o[1]
-            n = math.hypot(dx, dy)
-            if n < 1e-6:
-                continue
-            along = ((lx - o[0]) * dx + (ly - o[1]) * dy) / n
-            perp = abs((lx - o[0]) * dy - (ly - o[1]) * dx) / n
-            if 0 <= along <= n and perp <= 16:
-                return ("axis", i)
-        return None
-    ex, ey = view2d(APP.emitter2d[0], APP.emitter2d[1], cx, cy,
-                    APP.cam["ox"], APP.cam["oy"], APP.cam["zoom"])
-    if math.hypot(lx - ex, ly - ey) <= 24:
-        return "move2d"
-    return None
-
-
-def _typing():
-    """True while typing in a text/numeric/combo field (navigation keys
-    must not hijack typing)."""
-    if APP._viewport_bridge is not None and APP._viewport_held_keys:
-        return False
-    try:
-        f = dpg.get_focused_item()
-        if not f:
-            return False
-        t = dpg.get_item_type(f)
-        return t in ("mvAppItemType::mvInputText",
-                     "mvAppItemType::mvInputFloat",
-                     "mvAppItemType::mvInputInt",
-                     "mvAppItemType::mvCombo",
-                     "mvAppItemType::mvColorEdit")
-    except Exception:
-        return False
-
-
-def focus_emitter(W, H, cx, cy):
-    """Frame the emitter at the viewport center (F key)."""
-    if APP.ptype == "3d":
-        sx, sy = APP.proj(*APP.emitter_pos, cx, cy)[:2]
-    else:
-        sx, sy = view2d(APP.emitter2d[0], APP.emitter2d[1], cx, cy,
-                        APP.cam["ox"], APP.cam["oy"], APP.cam["zoom"])
-    APP.cam["ox"] += cx - sx
-    APP.cam["oy"] += cy - sy
-    APP.mark_dirty()
-    APP.history_commit()
-
-
-_WEB_KEY_CODES = {}
-for _key_name, _web_code in {
-    **{letter: "Key" + letter for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"},
-    "Space": "Space", "Right": "ArrowRight", "Left": "ArrowLeft",
-    "Up": "ArrowUp", "Down": "ArrowDown", "Home": "Home",
-    "LControl": "ControlLeft", "RControl": "ControlRight",
-    "LShift": "ShiftLeft", "RShift": "ShiftRight",
-    "Numpad1": "Numpad1", "Numpad3": "Numpad3", "Numpad7": "Numpad7",
-}.items():
-    _dpg_key = getattr(dpg, "mvKey_" + _key_name, None)
-    if _dpg_key is not None:
-        _WEB_KEY_CODES[_dpg_key] = _web_code
-
-
-def _is_key_down(key):
-    try:
-        if dpg.is_key_down(key):
-            return True
-    except Exception:
-        pass
-    return _WEB_KEY_CODES.get(key) in APP._viewport_held_keys
-
-
-def _space_down():
-    try:
-        return bool(_is_key_down(dpg.mvKey_Space))
-    except Exception:
-        return False
-
-
-def _edge(name, down):
-    was = APP._edge.get(name, False)
-    APP._edge[name] = down
-    return down and not was
-
-
-def _npkey(n):
-    return getattr(dpg, f"mvKey_Numpad{n}", None)
-
-
-def handle_nav_keys(dt, W, H, cx, cy):
-    """Game-engine style navigation, every frame.
-
-    3D (Blender-like): A/D orbit yaw, W/S dolly, Q/E move up-down,
-    arrows pan, MMB orbit, Shift+MMB pan, wheel dolly, 1/3/7 views,
-    F focus emitter, Home reset view, Shift x3.
-    2D (GDevelop-like): WASD/arrows pan, Q/E zoom, wheel zooms at the
-    cursor, Space+left-drag pan, F focus, Home reset, Shift x3.
-    Skipped while typing or before the editor opens."""
-    if not APP._editor_open:
-        return
-    try:
-        if dpg.is_item_shown("chooser_win"):
-            return
-    except Exception:
-        pass
-    if _typing():
-        return
-    sens = APP.sens * (3.0 if _shift_down() else 1.0)
-    is3d = APP.ptype == "3d"
-    if is3d:
-        yaw_in = int(_is_key_down(dpg.mvKey_D)) - \
-            int(_is_key_down(dpg.mvKey_A))
-        if yaw_in:
-            APP.cam["yaw"] += yaw_in * 1.8 * sens * dt
-            APP.mark_dirty()
-        fw = int(_is_key_down(dpg.mvKey_W)) - \
-            int(_is_key_down(dpg.mvKey_S))
-        if fw:
-            k = math.exp(1.1 * sens * dt)
-            APP.cam["zoom"] = max(0.3, min(4.0, APP.cam["zoom"] *
-                                           (k if fw > 0 else 1 / k)))
-            APP.mark_dirty()
-        vert = int(_is_key_down(dpg.mvKey_E)) - \
-            int(_is_key_down(dpg.mvKey_Q))
-        dx = int(_is_key_down(dpg.mvKey_Right)) - \
-            int(_is_key_down(dpg.mvKey_Left))
-        dy = int(_is_key_down(dpg.mvKey_Down)) - \
-            int(_is_key_down(dpg.mvKey_Up))
-        if dx or dy or vert:
-            v = 340 * sens * dt
-            APP.cam["ox"] += dx * v
-            APP.cam["oy"] += (dy + vert) * v
-            APP.mark_dirty()
-        views = []
-        for n, yaw, pitch in ((1, 0.0, 0.0), (3, math.pi / 2, 0.0),
-                              (7, 0.0, 1.55)):
-            key = _npkey(n)
-            if key is not None:
-                try:
-                    views.append((n, yaw, pitch,
-                                  _is_key_down(key)))
-                except Exception:
-                    pass
-        for n, yaw, pitch, down in views:
-            if _edge(f"np{n}", down):
-                APP.cam["yaw"] = yaw
-                APP.cam["pitch"] = pitch
-                APP.mark_dirty()
-    else:
-        dx = int(_is_key_down(dpg.mvKey_D)) - \
-            int(_is_key_down(dpg.mvKey_A)) + \
-            int(_is_key_down(dpg.mvKey_Right)) - \
-            int(_is_key_down(dpg.mvKey_Left))
-        dy = int(_is_key_down(dpg.mvKey_S)) - \
-            int(_is_key_down(dpg.mvKey_W)) + \
-            int(_is_key_down(dpg.mvKey_Down)) - \
-            int(_is_key_down(dpg.mvKey_Up))
-        if dx or dy:
-            v = 340 * sens * dt
-            APP.cam["ox"] += dx * v
-            APP.cam["oy"] += dy * v
-            APP.mark_dirty()
-        zin = _is_key_down(dpg.mvKey_E)
-        zout = _is_key_down(dpg.mvKey_Q)
-        if zin or zout:
-            # anchored at the viewport center (same pivot math as the
-            # wheel: the world point under the center stays put)
-            k = math.exp(0.9 * sens * dt)
-            old = APP.cam["zoom"]
-            new = max(0.3, min(4.0, old * (k if zin else 1 / k)))
-            s = new / old if old > 1e-9 else 1.0
-            APP.cam["ox"] = (W / 2 - cx) - ((W / 2 - cx) - APP.cam["ox"]) * s
-            APP.cam["oy"] = (H / 2 - cy) - ((H / 2 - cy) - APP.cam["oy"]) * s
-            APP.cam["zoom"] = new
-            APP.mark_dirty()
-    f_down = _is_key_down(dpg.mvKey_F)
-    if f_down and not APP._f_was_down:
-        focus_emitter(W, H, cx, cy)
-    APP._f_was_down = f_down
-    try:
-        home_down = _is_key_down(dpg.mvKey_Home)
-    except Exception:
-        home_down = False
-    if _edge("home", bool(home_down)):
-        APP.cam.update({"yaw": 0.7, "pitch": 0.42, "zoom": 1.0,
-                        "ox": 0.0, "oy": 0.0})
-        APP.mark_dirty()
-        APP.history_commit()
-
-
-def sidebar_hovered():
-    """True when the mouse is over anything in the left panel (rect math,
-    independent of the stale drawing-space mouse position)."""
-    try:
-        # NOTE: get_item_rect_* are GLOBAL (screen) coords, so the mouse
-        # must be read global too (local=False). Mixing local mouse with
-        # global rects shifted everything by the viewport screen offset.
-        mp = dpg.get_mouse_pos(local=False)
-        smin = dpg.get_item_rect_min("side_child")
-        smax = dpg.get_item_rect_max("side_child")
-        return (smin[0] <= mp[0] < smax[0] and
-                smin[1] <= mp[1] < smax[1])
-    except Exception:
-        return False
-
-
-def handle_splitter(lx_r, in_r):
-    # Gated ONLY by fresh rect-based coords: the bar lives at vp_draw
-    # x in [0, 10]. The old gate used drawing-space lx, which FREEZES the
-    # moment the cursor leaves the drawlist — so crossing from the bar
-    # into the settings panel left lx stuck at 0-6 and the bar stayed
-    # armed (highlight + click-to-drag) from anywhere inside the panel.
-    # NOTE: callers must compute lx_r/in_r from GLOBAL mouse
-    # (get_mouse_pos(local=False)) minus get_item_rect_min (global).
-    # Mixing local mouse with global rects broke the hit test entirely.
-    on_bar = bool(in_r) and 0 <= lx_r <= 10
-    if APP._split is not None:
-        if dpg.is_mouse_button_down(dpg.mvMouseButton_Left):
-            try:
-                mx = float(dpg.get_mouse_pos(local=False)[0])
-            except Exception:
-                return True
-            ax, aw = APP._split
-            APP.side_w = max(200, min(520, aw + (mx - ax)))
-            try:
-                dpg.configure_item("side_child", width=int(APP.side_w))
-            except Exception:
-                pass
-            return True
-        APP._split = None
-        return False
-    if on_bar and \
-            dpg.is_mouse_button_clicked(dpg.mvMouseButton_Left):
-        try:
-            mx = float(dpg.get_mouse_pos(local=False)[0])
-        except Exception:
-            return False
-        APP._split = (mx, APP.side_w)
-        return True
-    APP._split_hover = on_bar
-    return False
-
-
-def handle_mouse(lx, ly, hover, W, H, cx, cy, zoom_ok=True):
-    if APP._dblclick:
-        APP._dblclick = False
-        if hover and gizmo_hit(lx, ly, W, H, cx, cy) is None:
-            APP.cam.update({"yaw": 0.7, "pitch": 0.42, "zoom": 1.0,
-                            "ox": 0.0, "oy": 0.0})
-            APP.emitter_pos = [0.0, 0.0, 0.0]
-            APP.emitter2d = [0.0, 0.0]
-            APP.history_commit()
-    if APP._wheel and hover and zoom_ok:
-        if APP.ptype == "3d":
-            # pure dolly in place (anchoring would swing the orbit target)
-            k = (1.12 ** APP.sens) ** APP._wheel
-            APP.cam["zoom"] = max(0.3, min(4.0, APP.cam["zoom"] * k))
-        else:
-            # zoom anchored at the cursor (world point under mouse stays)
-            k = (1.12 ** APP.sens) ** APP._wheel
-            old = APP.cam["zoom"]
-            new = max(0.3, min(4.0, old * k))
-            s = new / old if old > 1e-9 else 1.0
-            APP.cam["ox"] = lx - cx - (lx - cx - APP.cam["ox"]) * s
-            APP.cam["oy"] = ly - cy - (ly - cy - APP.cam["oy"]) * s
-            APP.cam["zoom"] = new
-        APP.mark_dirty()
-    APP._wheel = 0
-    if not hover:
-        return
-    if dpg.is_mouse_button_clicked(dpg.mvMouseButton_Left):
-        if _space_down():
-            # Space+drag pans (GDevelop/Unity style), gizmo stays put
-            APP._drag = (lx, ly)
-            APP._drag_kind = "pan"
-            APP._gizmo = None
-        else:
-            hit = gizmo_hit(lx, ly, W, H, cx, cy)
-            if os.environ.get("LEMPO_DEBUG_MOUSE"):
-                try:
-                    _mx2, _my2 = dpg.get_mouse_pos(local=False)
-                except Exception:
-                    _mx2, _my2 = (-1, -1)
-                PS.debug_log("MOUSE-CLICK",
-                             f"lx={lx:.1f} ly={ly:.1f} W={W} H={H} "
-                             f"cx={cx:.0f} cy={cy:.0f} hit={hit} "
-                             f"mxy={mx:.1f},{my:.1f} mglob={_mx2:.1f},{_my2:.1f} "
-                             f"rmin={rmin}")
-            APP._gizmo = None if hit is None else {"kind": hit,
-                                                   "x": lx, "y": ly}
-    if dpg.is_mouse_button_released(dpg.mvMouseButton_Left):
-        if APP._gizmo is not None:
-            APP._gizmo = None
-            APP.history_commit()
-        if APP._drag_kind == "pan":
-            APP._drag = None
-            APP._drag_kind = None
-            APP.history_commit()
-    if dpg.is_mouse_button_released(dpg.mvMouseButton_Right) or \
-       dpg.is_mouse_button_released(dpg.mvMouseButton_Middle):
-        if APP._drag is not None:
-            APP._drag = None
-            APP._drag_kind = None
-            APP.history_commit()
-    if dpg.is_mouse_button_clicked(dpg.mvMouseButton_Right):
-        APP._drag = (lx, ly)
-        APP._drag_kind = "orbit"
-    if dpg.is_mouse_button_clicked(dpg.mvMouseButton_Middle):
-        APP._drag = (lx, ly)
-        APP._drag_kind = "pan"
-    g = APP._gizmo
-    if g is not None and dpg.is_mouse_button_down(dpg.mvMouseButton_Left):
-        dx, dy = lx - g["x"], ly - g["y"]
-        g["x"], g["y"] = lx, ly
-        if g["kind"] == "move2d":
-            _dz = APP.cam.get("zoom", 1.0)
-            _dz = _dz if abs(_dz) > 1e-9 else 1.0
-            APP.emitter2d[0] += dx / _dz
-            APP.emitter2d[1] += dy / _dz
-        elif APP.ptype == "3d":
-            syaw, cyaw = math.sin(APP.cam["yaw"]), math.cos(APP.cam["yaw"])
-            spit, cpit = math.sin(APP.cam["pitch"]), math.cos(APP.cam["pitch"])
-            right = (cyaw, 0.0, syaw)
-            up = (spit * syaw, cpit, -spit * cyaw)
-            sc = max(1e-6, APP.proj(*APP.emitter_pos, cx, cy)[2])
-            if g["kind"] == "move":
-                APP.emitter_pos[0] += (dx * right[0] - dy * up[0]) / sc
-                APP.emitter_pos[1] += (dx * right[1] - dy * up[1]) / sc
-                APP.emitter_pos[2] += (dx * right[2] - dy * up[2]) / sc
-            else:
-                i = g["kind"][1]
-                o = APP.proj(*APP.emitter_pos, cx, cy)[:2]
-                ex, ey, ez = APP.emitter_pos
-                off = ((70, 0, 0), (0, 70, 0), (0, 0, 70))[i]
-                t = APP.proj(ex + off[0], ey + off[1], ez + off[2], cx, cy)[:2]
-                ax, ay = t[0] - o[0], t[1] - o[1]
-                n = math.hypot(ax, ay)
-                if n >= 1e-6:
-                    along = (dx * ax + dy * ay) / n / sc
-                    unit = ((1, 0, 0), (0, 1, 0), (0, 0, 1))[i]
-                    APP.emitter_pos[0] += unit[0] * along
-                    APP.emitter_pos[1] += unit[1] * along
-                    APP.emitter_pos[2] += unit[2] * along
-    if APP._drag is not None:
-        kind = APP._drag_kind
-        if kind == "orbit" and \
-                dpg.is_mouse_button_down(dpg.mvMouseButton_Right):
-            # Blender-style orbit (3D) with the right button
-            if APP.ptype == "3d":
-                dx, dy = lx - APP._drag[0], ly - APP._drag[1]
-                APP._drag = (lx, ly)
-                APP.cam["yaw"] += dx * 0.01 * APP.sens
-                APP.cam["pitch"] = max(-1.4, min(1.4, APP.cam["pitch"] +
-                                                 dy * 0.01 * APP.sens))
-        elif kind == "pan" and \
-                (dpg.is_mouse_button_down(dpg.mvMouseButton_Middle) or
-                 (dpg.is_mouse_button_down(dpg.mvMouseButton_Left) and
-                  _space_down())):
-            # middle-drag, or Space+left-drag (GDevelop/Unity style)
-            dx, dy = lx - APP._drag[0], ly - APP._drag[1]
-            APP._drag = (lx, ly)
-            APP.cam["ox"] += dx * APP.sens
-            APP.cam["oy"] += dy * APP.sens
-
-
-def _ctrl_down():
-    return _is_key_down(dpg.mvKey_LControl) or \
-        _is_key_down(dpg.mvKey_RControl)
-
-
-def _shift_down():
-    return _is_key_down(dpg.mvKey_LShift) or \
-        _is_key_down(dpg.mvKey_RShift)
-
-
 def handle_keys():
     keys = list(APP._keys)
     APP._keys.clear()
@@ -4775,302 +2797,23 @@ def handle_keys():
             TTU.close_popup()
 
 
+
+
 def frame():
-    t0 = time.time()
     try:
         _drain_viewport_events()
-        dt = min(0.05, max(1e-3, t0 - APP.sim.last_t))
-        APP.sim.last_t = t0
-        if APP._sim_paused:
-            dt = 0.0
-        if VIEWPORT_MODE == "web":
-            # The web viewport owns simulation and drawing in this mode. Keep
-            # editor shortcuts, curve-edit commits, and bridge patches on the
-            # Dear PyGui frame thread without stepping the legacy simulation.
-            handle_keys()
-            _trail_editors_release_poll()
-            now = time.time()
-            try:
-                edit_button_down = dpg.is_mouse_button_down(
-                    dpg.mvMouseButton_Left)
-            except Exception:
-                edit_button_down = False
-            if getattr(APP, "_need_commit", False) and not edit_button_down \
-                    and now - APP._last_edit > 0.12 and not APP._restoring:
-                APP._need_commit = False
-                APP.history_commit()
-            flush_web_viewport_patches(now=now)
-            auto = os.environ.get("LEMPO_AUTO")
-            if auto in MODE_BY_ID and dpg.is_item_shown("chooser_win"):
-                choose(auto)
-            return
-        eff = APP.cached_effect()
-        try:
-            cw, ch = (int(v) for v in dpg.get_item_rect_size("vp_child"))
-        except Exception:
-            cw, ch = (900, 640)
-        W, H = max(100, cw), max(100, ch - 70)
-        try:
-            dpg.configure_item("vp_draw", width=W, height=H)
-        except Exception:
-            pass
-        cx, cy = W * 0.5, H * 0.52
-        if eff is not None and APP.ptype == "2d":
-            scx = cx + APP.cam["ox"] + APP.emitter2d[0]
-            scy = cy + APP.cam["oy"] + APP.emitter2d[1]
-            # 2D sim lives in WORLD coords (pan/zoom independent); the
-            # view transform is applied once at draw time (view2d).
-            wex, wey = float(APP.emitter2d[0]), float(APP.emitter2d[1])
-        else:
-            scx, scy = cx, cy
-            wex, wey = scx, scy
-        cpp_n, cpp_active = 0, False
-        tracks = None
-        _sim_t0 = time.time()
-        if eff is not None:
-            em = eff["emitter"]
-            # NOTE: correct axis mapping (Tk edition had gx/gy swapped).
-            gx = em.get("gravity", {}).get("x", 0) * dt * 0.4
-            gy = em.get("gravity", {}).get("y", 0) * dt * 0.4
-            gz = em.get("gravity", {}).get("z", 0) * dt * 0.4
-            maxp = min(SimEngine.TK_MAX_DOTS,
-                       int(em.get("maxParticles", 300) or 300))
-            is3d = APP.ptype == "3d"
-            if HAS_CPP_CORE:
-                try:
-                    if is3d:
-                        APP.cam["focal"] = ((max(100, H) * 0.5) /
-                                            max(0.05, math.tan(math.radians(
-                                                APP.fov / 2))))
-                    tracks = SimEngine._build_tracks(APP.states, APP.ptype)
-                    cpp_n = APP.sim.step_cpp(
-                        eff, em, APP.ptype, tracks, is3d, dt,
-                        scx if is3d else wex, scy if is3d else wey,
-                        tuple(APP.emitter_pos), APP.cam,
-                        APP.cam.get("focal", 620.0), cx, cy,
-                        gx, gy, gz, maxp, (APP.ptype, APP._cache_t))
-                    cpp_active = True
-                except Exception:
-                    APP.sim._cpp_eng = None
-                    APP.sim._cpp_key = None
-                    APP.sim._cpp_out = None
-            if not cpp_active:
-                APP.sim._cpp_out = None
-                tracks = SimEngine._build_tracks(APP.states, APP.ptype)
-                cpp_n = APP.sim.step_py(em, APP.ptype,
-                                        scx if is3d else wex,
-                                        scy if is3d else wey,
-                                        tuple(APP.emitter_pos), APP.cam,
-                                        tracks, dt, maxp)
-        else:
-            APP.sim._cpp_out = None
-        APP._sim_ms = APP._sim_ms * 0.9 + (time.time() - _sim_t0) * 1000.0 * 0.1
         handle_keys()
         _trail_editors_release_poll()
-        try:
-            hov = bool(dpg.is_item_hovered("vp_draw"))
-        except Exception:
-            hov = False
-        try:
-            lx, ly = (float(v) for v in dpg.get_drawing_mouse_pos())
-        except Exception:
-            lx, ly = (0, 0)
-        in_d = 0 <= lx < W and 0 <= ly < H
-        try:
-            mx2, my2 = dpg.get_mouse_pos(local=False)
-            rmin2 = dpg.get_item_rect_min("vp_draw")
-            lx_r, ly_r = mx2 - rmin2[0], my2 - rmin2[1]
-        except Exception:
-            lx_r, ly_r = (0, 0)
-        in_r = 0 <= lx_r < W and 0 <= ly_r < H
-        if in_d and (hov or not in_r):
-            hover = True
-        elif in_r:
-            lx, ly, hover = lx_r, ly_r, True
-        else:
-            hover = False
-        _side = sidebar_hovered()
-        if _side:
-            # wheel over the panel scrolls the panel, never zooms viewport
-            hover = False
-            APP._wheel = 0
-        # zoom gate: cursor must be inside the viewport rect AND outside
-        # the panel, even if the fuzzy hover flag got polluted
-        zoom_ok = bool(hover) and bool(in_r) and not _side
-        if os.environ.get("LEMPO_DEBUG_MOUSE") and \
-                not getattr(APP, "_geo_logged", False) and \
-                time.time() - getattr(APP, "_t_start", time.time()) > 5:
-            APP._geo_logged = True
-            try:
-                import ctypes as _ct
-                _hwnd = _ct.windll.user32.GetForegroundWindow()
-                _r = (_ct.c_long * 4)()
-                _ct.windll.user32.GetWindowRect(_hwnd, _r)
-                _wrect = tuple(_r)
-            except Exception:
-                _wrect = ("?",)
-            try:
-                _vp = dpg.get_viewport_pos()
-            except Exception:
-                _vp = ("?",)
-            try:
-                _m1 = dpg.get_mouse_pos()
-            except Exception:
-                _m1 = ("?",)
-            try:
-                _m2 = dpg.get_mouse_pos(local=False)
-            except Exception:
-                _m2 = ("?",)
-            try:
-                _rmn = dpg.get_item_rect_min("vp_draw")
-                _rmx = dpg.get_item_rect_max("vp_draw")
-            except Exception as _e:
-                _rmn, _rmx = (f"ERR:{type(_e).__name__}", None)
-            try:
-                _parts = []
-                for _tag in ("vp_draw", "vp_child", "side_child",
-                             "primary"):
-                    try:
-                        _mn = dpg.get_item_rect_min(_tag)
-                        _mx = dpg.get_item_rect_max(_tag)
-                    except Exception as _e:
-                        _mn, _mx = (f"ERR:{type(_e).__name__}", None)
-                    _parts.append(f"{_tag}={_mn}/{_mx}")
-                try:
-                    _pos = dpg.get_item_pos("vp_draw")
-                except Exception as _e:
-                    _pos = f"ERR:{type(_e).__name__}"
-                _parts.append(f"pos={_pos}")
-            except Exception:
-                _parts = ["?"]
-            PS.debug_log("GEO2", " ".join(str(p) for p in _parts))
-        split_busy = False
-        try:
-            split_busy = handle_splitter(lx_r, in_r)
-        except Exception:
-            PS.debug_log("IMG-SPLIT-EXC",
-                         traceback.format_exc().replace("\n", " | ")[:500])
-        if not split_busy:
-            handle_mouse(lx, ly, hover, W, H, cx, cy, zoom_ok)
-        try:
-            handle_nav_keys(dt, W, H, cx, cy)
-        except Exception:
-            PS.debug_log("IMG-NAV-EXC",
-                         traceback.format_exc().replace("\n", " | ")[:500])
-        try:
-            dpg.delete_item("vp_draw", children_only=True)
-            APP._trail_draws = 0
-            _rd_t0 = time.time()
-            is3d = (eff is not None and APP.ptype == "3d" and "directionZ" in
-                    eff.get("emitter", {}).get("propagationCone", {}))
-            n_show = cpp_n if cpp_active else len(APP.sim.parts)
-            _fr, _tag = None, ""
-            _tv = trails_on(APP, (eff.get("emitter") or {}) if eff else None)
-            if RV is not None and not _tv and RV.should_raster(APP, n_show):
-                try:
-                    if is3d:
-                        _fr = RV.frame_3d(APP, APP.sim._cpp_out, W, H, cx, cy)
-                    else:
-                        _fr = RV.frame_2d(APP, APP.sim._cpp_out, W, H)
-                except Exception:
-                    _fr = None
-                if _fr is not None:
-                    _tag = RV.ensure_texture(_fr[0], _fr[1])
-                    if not (_tag and RV.update_texture(_fr[2])):
-                        _fr = None
-            APP._raster_on = _fr is not None
-            if _fr is not None:
-                # raster particle layer (bg+grid+dots via GL), then vector
-                # guides/front on top. bg+grid draw first (cheap) so the
-                # guide painters can reuse their geometry math, then the
-                # image covers them.
-                if is3d:
-                    paint_bg_grid_3d(APP, "vp_draw", W, H, cx, cy)
-                else:
-                    _gx, _hz, _ex, _ey = paint_bg_grid_2d(
-                        APP, "vp_draw", W, H, cx, cy)
-                dpg.draw_image(_tag, [0, 0], [W, H], parent="vp_draw")
-                if is3d:
-                    paint_guides_3d(APP, "vp_draw", cx, cy, eff["emitter"])
-                    paint_trails_3d(APP, "vp_draw", cx, cy, eff)
-                    paint_front_3d(APP, "vp_draw", W, H, cx, cy)
-                else:
-                    paint_guides_2d(APP, "vp_draw", W, H, cx, cy, eff,
-                                    _gx, _hz, _ex, _ey)
-                    paint_trails_2d(APP, "vp_draw", eff, cx, cy)
-                    paint_front_2d("vp_draw", W, H, _ex, _ey,
-                                     APP.cam.get("zoom", 1.0))
-            elif is3d:
-                draw_view_3d(APP, "vp_draw", W, H, cx, cy, eff["emitter"],
-                             tracks)
-            else:
-                draw_view_2d(APP, "vp_draw", W, H, cx, cy, eff, tracks)
-            APP._render_ms = APP._render_ms * 0.9 + (
-                time.time() - _rd_t0) * 1000.0 * 0.1
-            _update_trail_stats()
-            if APP._split is not None or APP._split_hover:
-                dpg.draw_line([2, 0], [2, H], color=[123, 97, 255, 255],
-                              thickness=3, parent="vp_draw")
-            if os.environ.get("LEMPO_DEBUG_MOUSE"):
-                try:
-                    dpg.draw_circle([lx, ly], 12, color=[0, 255, 0, 255],
-                                    thickness=2, parent="vp_draw",
-                                    segments=16)
-                    dpg.draw_text([lx + 16, ly - 8],
-                                  f"{int(lx)},{int(ly)}",
-                                  color=[0, 255, 0, 255], size=16,
-                                  parent="vp_draw")
-                    dpg.draw_circle([lx_r, ly_r], 12, color=[255, 0, 0, 255],
-                                    thickness=2, parent="vp_draw",
-                                    segments=16)
-                except Exception:
-                    pass
-            n_show = cpp_n if cpp_active else len(APP.sim.parts)
-            APP._n_show = n_show
-            APP._cpp_active = cpp_active
-            fps = int(1 / max(time.time() - t0, 1e-3))
-            APP._fps = min(fps, 240)
-            tag = "C++" if cpp_active else "PY"
-            dpg.draw_text([W - 220, 12],
-                          f"Particles: {n_show}  FPS: {APP._fps} {tag}",
-                          color=[232, 232, 238, 255], size=15,
-                          parent="vp_draw")
-            hint = ("3D Blender-style: A/D orbit, W/S dolly, Q/E up-down, "
-                    "MMB orbit, wheel dolly, 1/3/7 views, F focus" if
-                    APP.ptype == "3d" else
-                    "2D GDevelop-style: WASD/arrows move, wheel zoom at "
-                    "cursor, Space+drag pan, F focus | left-drag gizmo")
-            dpg.draw_text([max(8, W / 2 - 280), H - 24], hint,
-                          color=[154, 154, 173, 255], size=14,
-                          parent="vp_draw")
-        except Exception:
-            PS.debug_log("IMG-TICK-EXC",
-                         traceback.format_exc().replace("\n", " | ")[:1000])
         now = time.time()
         try:
             edit_button_down = dpg.is_mouse_button_down(dpg.mvMouseButton_Left)
         except Exception:
             edit_button_down = False
-        if getattr(APP, "_need_commit", False) and not edit_button_down and \
-                now - APP._last_edit > 0.12 and not APP._restoring:
+        if getattr(APP, "_need_commit", False) and not edit_button_down \
+                and now - APP._last_edit > 0.12 and not APP._restoring:
             APP._need_commit = False
             APP.history_commit()
         flush_web_viewport_patches(now=now)
-        if APP._live_push_on and VIEWPORT_MODE == "legacy" and \
-                now - APP._last_push > 0.5:
-            APP._last_push = now
-            try:
-                ce = APP.current_effect()
-                fp = PS.model_fingerprint(APP.states)
-                if fp != APP._models_fp:
-                    APP._models_fp = fp
-                    ce["modelsData"] = PS.model_blobs_for_states(APP.states)
-                with open(os.path.join(PS.app_base_dir(), "preview",
-                                       "last_effect.json"), "w",
-                          encoding="utf-8") as f:
-                    json.dump(ce, f, ensure_ascii=False)
-            except Exception:
-                pass
         auto = os.environ.get("LEMPO_AUTO")
         if auto in MODE_BY_ID and dpg.is_item_shown("chooser_win"):
             choose(auto)
@@ -5107,7 +2850,6 @@ def main():
                      "%.1fms" % _ms_tpl)
     build_ui()
     APP.sync_all()
-    APP.sim.reset()
     APP.history_commit()
     dpg.setup_dearpygui()
     dpg.show_viewport()
@@ -5126,7 +2868,7 @@ def main():
             dpg.render_dearpygui_frame()
             n += 1
             if smoke and n >= smoke and APP._viewport_ready:
-                print(f"SMOKE-OK frames={n} parts={APP._n_show} fps={APP._fps}")
+                print(f"SMOKE-OK frames={n} viewport=ready")
                 break
     finally:
         stop_web_viewport()
